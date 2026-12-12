@@ -10,6 +10,9 @@ public interface ICurrentUser
     Guid? TenantIdOrNull { get; }
 
     string UserId { get; }
+
+    /// <summary>The user's roles from the identity provider, used for role approval limits. Empty when none are known.</summary>
+    IReadOnlyCollection<string> Roles => [];
 }
 
 /// <summary>A fixed identity for migrations, seeding and background jobs that act for one tenant.</summary>

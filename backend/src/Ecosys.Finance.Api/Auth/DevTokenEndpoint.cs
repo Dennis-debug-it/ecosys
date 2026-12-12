@@ -12,16 +12,17 @@ namespace Ecosys.Finance.Api.Auth;
 /// </summary>
 public static class DevTokenEndpoint
 {
-    public sealed record DevTokenRequest(Guid TenantId, string UserId, string[]? Permissions, Edition? Edition = null, bool Mfa = true);
+    public sealed record DevTokenRequest(Guid TenantId, string UserId, string[]? Permissions, Edition? Edition = null, bool Mfa = true,
+        string[]? Roles = null);
 
     public static void MapDevTokenEndpoint(this WebApplication app) =>
         app.MapPost("/dev/token", (DevTokenRequest request, IOptions<AuthOptions> options) =>
-            Results.Ok(new { access_token = Issue(options.Value, request.TenantId, request.UserId, request.Permissions ?? [Permissions.All], request.Edition ?? Edition.Enterprise, request.Mfa) }))
+            Results.Ok(new { access_token = Issue(options.Value, request.TenantId, request.UserId, request.Permissions ?? [Permissions.All], request.Edition ?? Edition.Enterprise, request.Mfa, request.Roles) }))
         .AllowAnonymous()
         .ExcludeFromDescription();
 
     public static string Issue(AuthOptions options, Guid tenantId, string userId, IEnumerable<string> permissions, Edition? edition = null,
-        bool mfa = true)
+        bool mfa = true, IEnumerable<string>? roles = null)
     {
         var claims = new List<Claim>
         {
@@ -33,6 +34,7 @@ public static class DevTokenEndpoint
         // As Ecosys authentication does after a sign-in with a second factor (RFC 8176).
         claims.Add(new Claim(MultiFactor.AmrClaim, "pwd"));
         if (mfa) claims.Add(new Claim(MultiFactor.AmrClaim, "mfa"));
+        claims.AddRange((roles ?? []).Select(r => new Claim(HttpCurrentUser.RoleClaims[0], r)));
 
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {

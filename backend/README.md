@@ -144,7 +144,7 @@ All routes are under `/api/v1`. Company routes are under `/api/v1/companies/{com
 | `GET, POST /companies`; `GET, PUT /companies/{id}`; `PUT …/settings` | Companies, created from a chart template (`GET /companies/templates`). Settings name the control, retained earnings, exchange difference, suspense and rounding accounts, and withholding VAT agent status. |
 | `GET, POST …/branches`; `PUT …/branches/{id}` | Branches |
 | `GET, POST …/exchange-rates` | Stored rates into the base currency |
-| `GET, PUT …/approval-limits`; `DELETE …/approval-limits/{id}` | Approval limits per user and document type |
+| `GET, PUT …/approval-limits`; `DELETE …/approval-limits/{id}` | Approval limits per user or role and document type (send `userId` or `role`; a user's own limit beats a role limit) |
 | `GET, POST …/approval-delegations`; `POST …/approval-delegations/{id}/revoke`; `GET …/approval-delegations/approvals` | Absence cover: delegate approval limits for up to 90 days; approvals made under a delegation |
 | `GET, POST …/tax-codes`; `PUT …/tax-codes/{id}`; `POST …/rates` | Tax codes with effective-dated rates |
 | `GET, POST …/accounts`; `GET, PUT …/accounts/{id}`; `GET …/ledger?from=&to=&after=&limit=` | Chart of accounts and account postings. The ledger comes a page at a time (1,000 lines by default, 5,000 at most); pass `nextCursor` as `after` for the next page. |

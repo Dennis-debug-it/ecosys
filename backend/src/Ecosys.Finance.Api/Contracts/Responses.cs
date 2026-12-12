@@ -34,9 +34,9 @@ public sealed record TaxCodeResponse(
         t.Rates.OrderBy(r => r.EffectiveFrom).Select(r => new TaxRateResponse(r.EffectiveFrom, r.RatePercent)).ToList());
 }
 
-public sealed record ApprovalLimitResponse(Guid Id, string UserId, Domain.Approvals.ApprovalDocumentType DocumentType, decimal MaxAmount)
+public sealed record ApprovalLimitResponse(Guid Id, string? UserId, Domain.Approvals.ApprovalDocumentType DocumentType, decimal MaxAmount, string? Role)
 {
-    public static ApprovalLimitResponse From(Domain.Approvals.ApprovalLimit l) => new(l.Id, l.UserId, l.DocumentType, l.MaxAmount);
+    public static ApprovalLimitResponse From(Domain.Approvals.ApprovalLimit l) => new(l.Id, l.UserId, l.DocumentType, l.MaxAmount, l.Role);
 }
 
 public sealed record BranchResponse(Guid Id, string Code, string Name, bool IsActive)

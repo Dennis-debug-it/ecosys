@@ -39,9 +39,12 @@ internal sealed class ApprovalLimitConfiguration : IEntityTypeConfiguration<Appr
     public void Configure(EntityTypeBuilder<ApprovalLimit> b)
     {
         b.Property(x => x.UserId).HasMaxLength(100);
+        b.Property(x => x.Role).HasMaxLength(100);
         b.Property(x => x.DocumentType).HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.MaxAmount).HasPrecision(19, 4);
-        b.HasIndex(x => new { x.TenantId, x.CompanyId, x.DocumentType, x.UserId }).IsUnique();
+        b.HasIndex(x => new { x.TenantId, x.CompanyId, x.DocumentType, x.UserId }).IsUnique().HasFilter("user_id IS NOT NULL");
+        b.HasIndex(x => new { x.TenantId, x.CompanyId, x.DocumentType, x.Role }).IsUnique().HasFilter("role IS NOT NULL");
+        b.ToTable(t => t.HasCheckConstraint("ck_approval_limits_user_or_role", "(user_id IS NULL) <> (role IS NULL)"));
         b.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
     }
 }

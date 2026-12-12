@@ -5,12 +5,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecosys.Finance.Infrastructure.Services;
 
-public sealed record SetApprovalLimitRequest(string UserId, ApprovalDocumentType DocumentType, decimal MaxAmount);
+/// <summary>A limit for one user or for one role: give either UserId or Role.</summary>
+public sealed record SetApprovalLimitRequest(string? UserId, ApprovalDocumentType DocumentType, decimal MaxAmount, string? Role = null);
 
 public sealed record DelegationRequest(string? DelegatorId, string DelegateId, IReadOnlyList<ApprovalDocumentType>? DocumentTypes,
     DateOnly StartsOn, DateOnly EndsOn, string? Reason);
 
-/// <summary>Approval limits by user and document type, in base currency, and delegations of them.</summary>
+/// <summary>Approval limits by user or role and document type, in base currency, and delegations of them.</summary>
 public sealed class ApprovalPolicy(
     FinanceDbContext db,
     CompanyContext companies,
@@ -34,7 +35,10 @@ public sealed class ApprovalPolicy(
             .ToListAsync(ct);
         if (limits.Count == 0) return;
 
-        var mine = limits.FirstOrDefault(l => string.Equals(l.UserId, userId, StringComparison.OrdinalIgnoreCase));
+        // The user's own limit, if set; otherwise the highest limit among the roles in their sign-in.
+        var roles = string.Equals(userId, currentUser.UserId, StringComparison.OrdinalIgnoreCase) ? currentUser.Roles : [];
+        var mine = limits.FirstOrDefault(l => string.Equals(l.UserId, userId, StringComparison.OrdinalIgnoreCase))
+            ?? limits.Where(l => l.Role is { } role && roles.Contains(role, StringComparer.OrdinalIgnoreCase)).MaxBy(l => l.MaxAmount);
         if (mine is not null && baseAmount <= mine.MaxAmount) return;
 
         var today = BusinessDate.Today(clock);
@@ -56,7 +60,8 @@ public sealed class ApprovalPolicy(
 
         if (mine is null)
             throw new DomainException("approval_limit", $"You have no approval limit for {type} documents.");
-        throw new DomainException("approval_limit", $"The amount {baseAmount:N2} {currency} exceeds your approval limit of {mine.MaxAmount:N2} {currency}.");
+        var whose = mine.Role is { } r ? $"the approval limit of your role {r}" : "your approval limit";
+        throw new DomainException("approval_limit", $"The amount {baseAmount:N2} {currency} exceeds {whose} of {mine.MaxAmount:N2} {currency}.");
     }
 
     public async Task<List<ApprovalDelegation>> DelegationsAsync(Guid companyId, bool activeOnly, CancellationToken ct)
@@ -80,7 +85,7 @@ public sealed class ApprovalPolicy(
             throw new UnauthorizedAccessException("Only a setup manager can delegate another user's approvals.");
         var types = request.DocumentTypes ?? [];
         var lowered = delegator.ToLowerInvariant();
-        var limited = await db.ApprovalLimits.Where(l => l.CompanyId == companyId && l.UserId.ToLower() == lowered)
+        var limited = await db.ApprovalLimits.Where(l => l.CompanyId == companyId && l.UserId != null && l.UserId.ToLower() == lowered)
             .Select(l => l.DocumentType).ToListAsync(ct);
         if (limited.Count == 0)
             throw new DomainException("no_authority", $"{delegator} has no approval limits to delegate.");
@@ -121,17 +126,23 @@ public sealed class ApprovalPolicy(
     {
         await companies.EnsureExistsAsync(companyId, ct);
         return await db.ApprovalLimits.AsNoTracking().Where(l => l.CompanyId == companyId)
-            .OrderBy(l => l.DocumentType).ThenBy(l => l.UserId).ToListAsync(ct);
+            .OrderBy(l => l.DocumentType).ThenBy(l => l.Role).ThenBy(l => l.UserId).ToListAsync(ct);
     }
 
     public async Task<ApprovalLimit> SetAsync(Guid companyId, SetApprovalLimitRequest request, CancellationToken ct)
     {
         await companies.EnsureExistsAsync(companyId, ct);
+        var userId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim();
+        var role = string.IsNullOrWhiteSpace(request.Role) ? null : request.Role.Trim();
+        if ((userId is null) == (role is null))
+            throw new DomainException("validation", "Give either a user or a role for the approval limit, not both.");
         var existing = await db.ApprovalLimits.SingleOrDefaultAsync(l =>
-            l.CompanyId == companyId && l.DocumentType == request.DocumentType && l.UserId == request.UserId, ct);
+            l.CompanyId == companyId && l.DocumentType == request.DocumentType && l.UserId == userId && l.Role == role, ct);
         if (existing is null)
         {
-            existing = ApprovalLimit.Create(companyId, request.UserId, request.DocumentType, request.MaxAmount);
+            existing = userId is not null
+                ? ApprovalLimit.Create(companyId, userId, request.DocumentType, request.MaxAmount)
+                : ApprovalLimit.CreateForRole(companyId, role!, request.DocumentType, request.MaxAmount);
             db.ApprovalLimits.Add(existing);
         }
         else

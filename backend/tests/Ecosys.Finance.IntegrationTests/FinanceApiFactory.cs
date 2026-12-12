@@ -97,12 +97,16 @@ public sealed class FinanceApiFactory : WebApplicationFactory<Program>
     public HttpClient SingleFactorClientFor(Guid tenantId, string userId, params string[] permissions) =>
         Client(tenantId, userId, null, mfa: false, permissions);
 
-    private HttpClient Client(Guid tenantId, string userId, Edition? edition, bool mfa, string[] permissions)
+    /// <summary>A user with every permission whose sign-in carries these roles.</summary>
+    public HttpClient ClientWithRoles(Guid tenantId, string userId, params string[] roles) =>
+        Client(tenantId, userId, null, mfa: true, [], roles);
+
+    private HttpClient Client(Guid tenantId, string userId, Edition? edition, bool mfa, string[] permissions, string[]? roles = null)
     {
         var client = CreateClient();
         var token = DevTokenEndpoint.Issue(
             new AuthOptions { Issuer = "ecosys-test", Audience = "ecosys-finance", SigningKey = SigningKey },
-            tenantId, userId, permissions.Length == 0 ? [Permissions.All] : permissions, edition, mfa);
+            tenantId, userId, permissions.Length == 0 ? [Permissions.All] : permissions, edition, mfa, roles);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
     }

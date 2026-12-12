@@ -11,6 +11,9 @@ public sealed class HttpCurrentUser(IHttpContextAccessor accessor, TenantScope s
     public const string TenantClaim = "tenant_id";
     public const string SubjectClaim = "sub";
 
+    /// <summary>Claims that carry roles: "roles" (Microsoft Entra ID, Auth0, Keycloak with a mapper) and "role".</summary>
+    public static readonly string[] RoleClaims = ["roles", "role"];
+
     public Guid TenantId =>
         TenantIdOrNull ?? throw new UnauthorizedAccessException("The access token carries no valid tenant.");
 
@@ -20,4 +23,10 @@ public sealed class HttpCurrentUser(IHttpContextAccessor accessor, TenantScope s
     public string UserId => scope.UserId ??
         accessor.HttpContext?.User.FindFirst(SubjectClaim)?.Value
         ?? throw new UnauthorizedAccessException("The access token carries no subject.");
+
+    /// <summary>Roles from the access token; none when server code acts through a <see cref="TenantScope"/>.</summary>
+    public IReadOnlyCollection<string> Roles => scope.UserId is not null || accessor.HttpContext is null
+        ? []
+        : accessor.HttpContext.User.Claims.Where(c => RoleClaims.Contains(c.Type)).Select(c => c.Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }

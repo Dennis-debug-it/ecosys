@@ -124,6 +124,7 @@ Customer and supplier records carry `externalSystem` and `externalId`, so synchr
 
 - Manual journals, supplier bills and supplier payments go Draft → Submitted → Posted. The approver must be a different user from the creator.
 - Approval limits are set per user and document type, in base currency. If any limit exists for a document type, an approver needs a limit at least the document's value. With no limits configured, the approve permission alone suffices.
+- A limit can also be set for a role, such as finance-manager or director, taken from the `roles` claim that Ecosys authentication issues. A user's own limit for a document type takes precedence over any role limit; without one, the highest limit among the user's roles applies. Each limit names a user or a role, never both.
 - Documents from sub-ledgers and integrations post through the posting API and are idempotent by key.
 
 Delegated approvals are Decided: a time-boxed delegation record, with the delegate's approvals audited as made on behalf of the delegator.

@@ -122,12 +122,16 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("max_amount");
 
+                    b.Property<string>("Role")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("role");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("user_id");
@@ -138,11 +142,20 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("CompanyId")
                         .HasDatabaseName("ix_approval_limits_company_id");
 
+                    b.HasIndex("TenantId", "CompanyId", "DocumentType", "Role")
+                        .IsUnique()
+                        .HasDatabaseName("ix_approval_limits_tenant_id_company_id_document_type_role")
+                        .HasFilter("role IS NOT NULL");
+
                     b.HasIndex("TenantId", "CompanyId", "DocumentType", "UserId")
                         .IsUnique()
-                        .HasDatabaseName("ix_approval_limits_tenant_id_company_id_document_type_user_id");
+                        .HasDatabaseName("ix_approval_limits_tenant_id_company_id_document_type_user_id")
+                        .HasFilter("user_id IS NOT NULL");
 
-                    b.ToTable("approval_limits", (string)null);
+                    b.ToTable("approval_limits", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_approval_limits_user_or_role", "(user_id IS NULL) <> (role IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Ecosys.Finance.Domain.Approvals.DelegatedApproval", b =>
