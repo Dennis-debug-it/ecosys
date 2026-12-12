@@ -79,6 +79,7 @@ In production, set `Auth:Authority` to the Ecosys authentication server (OpenID 
 - `sub`: the user
 - `tenant_id`: the tenant, as a UUID. Every query and write is scoped to it.
 - `permission`: one claim per permission. `finance.*` grants them all.
+- `amr`: how the user signed in (RFC 8176). Privileged permissions need `mfa` in it; see below.
 
 | Permission | Allows |
 |---|---|
@@ -124,6 +125,14 @@ The `ecosys_edition` claim (`Essentials`, `Professional` or `Enterprise`) decide
 | Essentials | Ledger, receivables, payables, cash and banking, tax, eTIMS, period end, reports, exports, imports, `suggestions` |
 | Professional | `dimensions`, `budgets`, `fixed-assets`, `expense-claims`, `project-accounting`, `variance-analysis`, `assistant` |
 | Enterprise | `intercompany`, `consolidation`, `integration-inbox`, `intelligence` |
+
+### Second factor
+
+Privileged permissions need a sign-in with a second factor: the token's `amr` claim must include `mfa` (RFC 8176). A token from a password-only sign-in can still read, enter and submit, but is refused with 403 and code `mfa_required` when it posts, approves or changes controls. The web app shows the message, and the user signs in again with their authenticator.
+
+Privileged by default: `finance.setup.manage`, `finance.accounts.manage`, `finance.tax.manage`, `finance.journals.approve`, `finance.journals.reverse`, `finance.periods.close`, `finance.periods.reopen`, `finance.yearend.close`, `finance.receivables.credit-override`, `finance.payables.approve`, `finance.cash.reconcile`, `finance.migration.manage`, `finance.revaluation.run`, `finance.budgets.approve`, `finance.claims.finance`, the integration inbox, `finance.intercompany.manage`, `finance.consolidation.manage`, `finance.allocations.manage` and `finance.privacy.manage`. System postings (`finance.postings.system`) are not, because integrations sign in as services.
+
+Settings: `Auth:RequireMfa` (default `true`), `Auth:MfaPermissions` to replace the list, and `Auth:MfaAmrValues` (default `["mfa"]`) if the identity provider reports a second factor another way. The development token carries `mfa` unless the request sends `"mfa": false`.
 
 ## API
 

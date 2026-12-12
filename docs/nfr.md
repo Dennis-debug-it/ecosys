@@ -140,6 +140,7 @@ python3 deploy/perf/baseline.py --url http://localhost:5090 --tenant <peak tenan
 
 - **Encryption in transit:** TLS 1.2 or later everywhere (`deploy/nginx/tls.conf.example`), with HSTS.
 - **Encryption at rest:** the database volume and backups are encrypted, either by the platform's volume encryption or by `BACKUP_GPG_RECIPIENT` for off-site copies.
+- **Second factor for privileged users:** posting, approving, reversing, closing periods and years, changing setup, the chart, tax codes and approvals, migrating data and data protection requests all need a token from a multi-factor sign-in (`amr` contains `mfa`). Without it the API answers 403 `mfa_required`. See [backend/README.md](../backend/README.md#second-factor).
 - **Tenant isolation:** PostgreSQL row-level security is forced on every tenant table, and the API connects as a role that cannot bypass it. The weekly restore test checks that this is still true.
 - **Immutable records:** posted journals and the audit trail are immutable in the database itself, not only in the application. The only exception is erasing personal data for a data subject request (see [compliance.md](compliance.md#data-subject-rights)).
 - **Secrets:** signing keys, database passwords, SMTP credentials, the eTIMS key and the assistant API key come from the environment or a secret store. None are in configuration files or the repository.

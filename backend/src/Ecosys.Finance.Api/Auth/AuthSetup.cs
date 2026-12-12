@@ -18,6 +18,15 @@ public sealed class AuthOptions
     public string Issuer { get; set; } = "ecosys-dev";
 
     public string? SigningKey { get; set; }
+
+    /// <summary>Privileged permissions need a multi-factor sign-in ("amr" claim). On unless turned off.</summary>
+    public bool RequireMfa { get; set; } = true;
+
+    /// <summary>The permissions that count as privileged. Unset: <see cref="MultiFactor.DefaultPrivileged"/>.</summary>
+    public string[]? MfaPermissions { get; set; }
+
+    /// <summary>"amr" values that show a multi-factor sign-in. Unset: "mfa".</summary>
+    public string[]? MfaAmrValues { get; set; }
 }
 
 public static class AuthSetup
@@ -65,9 +74,12 @@ public static class AuthSetup
                     .RequireClaim(HttpCurrentUser.TenantClaim)
                     .RequireAssertion(ctx =>
                         ctx.User.HasClaim(Permissions.ClaimType, permission) ||
-                        ctx.User.HasClaim(Permissions.ClaimType, Permissions.All)));
+                        ctx.User.HasClaim(Permissions.ClaimType, Permissions.All))
+                    .AddRequirements(new MfaRequirement(permission)));
             }
         });
+        services.AddSingleton<IAuthorizationHandler, MfaHandler>();
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, MfaResultHandler>();
 
         return services;
     }

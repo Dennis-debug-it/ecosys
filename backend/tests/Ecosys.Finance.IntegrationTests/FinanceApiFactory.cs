@@ -90,12 +90,19 @@ public sealed class FinanceApiFactory : WebApplicationFactory<Program>
     public HttpClient ClientFor(Guid tenantId, string userId, params string[] permissions) => ClientFor(tenantId, userId, null, permissions);
 
     /// <summary>An HTTP client whose token carries the given edition (none: the configured default, Enterprise in tests).</summary>
-    public HttpClient ClientFor(Guid tenantId, string userId, Edition? edition, params string[] permissions)
+    public HttpClient ClientFor(Guid tenantId, string userId, Edition? edition, params string[] permissions) =>
+        Client(tenantId, userId, edition, mfa: true, permissions);
+
+    /// <summary>An HTTP client whose user signed in with a password only, without a second factor.</summary>
+    public HttpClient SingleFactorClientFor(Guid tenantId, string userId, params string[] permissions) =>
+        Client(tenantId, userId, null, mfa: false, permissions);
+
+    private HttpClient Client(Guid tenantId, string userId, Edition? edition, bool mfa, string[] permissions)
     {
         var client = CreateClient();
         var token = DevTokenEndpoint.Issue(
             new AuthOptions { Issuer = "ecosys-test", Audience = "ecosys-finance", SigningKey = SigningKey },
-            tenantId, userId, permissions.Length == 0 ? [Permissions.All] : permissions, edition);
+            tenantId, userId, permissions.Length == 0 ? [Permissions.All] : permissions, edition, mfa);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
     }

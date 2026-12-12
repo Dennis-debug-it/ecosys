@@ -17,6 +17,7 @@ public sealed class ExceptionHandler(IProblemDetailsService problems, ILogger<Ex
             ConflictException e => (StatusCodes.Status409Conflict, e.Code, "Conflict", e.Message),
             DomainException { Code: "validation" } e => (StatusCodes.Status400BadRequest, e.Code, "Invalid request", e.Message),
             DomainException e => (StatusCodes.Status422UnprocessableEntity, e.Code, "Business rule", e.Message),
+            Auth.MfaRequiredException e => (StatusCodes.Status403Forbidden, Auth.MultiFactor.FailureCode, "Second factor needed", e.Message),
             UnauthorizedAccessException e => (StatusCodes.Status403Forbidden, "forbidden", "Forbidden", e.Message),
             // Raised by the database integrity triggers (posted journals and audit entries are immutable).
             DbUpdateException { InnerException: PostgresException { SqlState: "P0001" } pg } =>

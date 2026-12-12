@@ -24,7 +24,7 @@ public abstract class TradeControllerBase(TradeLedger ledger) : ControllerBase
 
     protected void Require(string permission)
     {
-        if (!Permissions.Has(User, permission))
+        if (!MultiFactor.Has(HttpContext, permission))
             throw new UnauthorizedAccessException($"This needs the {permission} permission.");
     }
 }

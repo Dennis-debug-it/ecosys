@@ -170,12 +170,12 @@ public sealed class ApprovalDelegationsController(ApprovalPolicy approvals) : Co
     [Authorize]
     public async Task<ActionResult<DelegationResponse>> Create(Guid companyId, DelegationRequest request, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created,
-            DelegationResponse.From(await approvals.DelegateAsync(companyId, request, Permissions.Has(User, Permissions.SetupManage), ct)));
+            DelegationResponse.From(await approvals.DelegateAsync(companyId, request, MultiFactor.Has(HttpContext, Permissions.SetupManage), ct)));
 
     [HttpPost("{delegationId:guid}/revoke")]
     [Authorize]
     public async Task<DelegationResponse> Revoke(Guid companyId, Guid delegationId, CancellationToken ct) =>
-        DelegationResponse.From(await approvals.RevokeAsync(companyId, delegationId, Permissions.Has(User, Permissions.SetupManage), ct));
+        DelegationResponse.From(await approvals.RevokeAsync(companyId, delegationId, MultiFactor.Has(HttpContext, Permissions.SetupManage), ct));
 
     [HttpGet("approvals")]
     [Authorize(Permissions.LedgerView)]

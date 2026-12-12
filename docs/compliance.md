@@ -136,6 +136,7 @@ Security measures, in short (details in [nfr.md](nfr.md#security)):
 - Tenant isolation is enforced by the database.
 - TLS everywhere, and encryption at rest.
 - Role-based permissions, with maker-checker on payments, bank detail changes and journals.
+- A second sign-in factor for privileged actions.
 - Append-only audit trail.
 - Rate limits.
 - Secrets in a secret store.
