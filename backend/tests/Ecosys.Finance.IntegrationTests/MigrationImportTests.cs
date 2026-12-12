@@ -88,6 +88,14 @@ public sealed class MigrationImportTests(FinanceApiFactory factory) : IClassFixt
         Assert.Equal(113_500m, await b.Net("1200"));
         await b.AssertReconciled("receivables");
 
+        // The first cash flow starts from the migrated balances; they are not cash flows of January.
+        var cash = await b.Maker.Get<CashFlowStatement>(b.Url("/reports/cash-flow?from=2026-01-01&to=2026-01-31"));
+        Assert.Equal((758_000m, 116_000m, 874_000m), (cash.OpeningCash, cash.NetChange, cash.ClosingCash));
+        Assert.True(cash.IsReconciled);
+        Assert.Empty(cash.Financing);
+        Assert.Equal([("Profit for the period", 0m), ("(Increase) or decrease in trade and other receivables", 116_000m)],
+            cash.Operating.Select(l => (l.Description, l.Amount)));
+
         // Opening balances go in once.
         var again = await Upload(b, ImportKind.OpeningBalances, "account_code,debit,credit\n1110,1,\n3100,,1\n");
         Assert.Equal(ImportStatus.Invalid, again.Status);

@@ -160,6 +160,12 @@ public sealed class FinancialStatements(FinanceDbContext db, CompanyContext comp
         var movements = await BalancesAsync(companyId, from, to, excludeClosing: true, ct);
         var closing = await BalancesAsync(companyId, null, to, excludeClosing: false, ct);
         var opening = await BalancesAsync(companyId, null, from.AddDays(-1), excludeClosing: false, ct);
+        // Balances brought in from the previous system on the opening date are where the period starts, not cash flows in it.
+        foreach (var (id, net) in await MigratedBalancesAsync(companyId, from, to, ct))
+        {
+            movements[id] = movements.GetValueOrDefault(id) - net;
+            opening[id] = opening.GetValueOrDefault(id) + net;
+        }
         var accounts = await AccountsAsync(companyId, movements.Keys.Union(closing.Keys).Union(opening.Keys), ct);
 
         bool Is(Guid id, params AccountCategory[] categories) => categories.Contains(accounts[id].Category);
@@ -218,6 +224,24 @@ public sealed class FinancialStatements(FinanceDbContext db, CompanyContext comp
         var closingCash = cashIds.Sum(id => closing.GetValueOrDefault(id));
         return new CashFlowStatement(companyId, company.BaseCurrency, from, to, profit, operating, netOperating, investing, netInvesting,
             financing, netFinancing, exchangeOnCash, netOperating + netInvesting + netFinancing + exchangeOnCash, openingCash, closingCash);
+    }
+
+    /// <summary>
+    /// Net balance per account of the journals that brought balances in from a previous system and are dated in the range:
+    /// the opening trial balance and the open invoices and bills migrated with it.
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>> MigratedBalancesAsync(Guid companyId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var openingKey = Services.Migration.ImportService.OpeningBalancesKey(companyId);
+        var journalIds = db.JournalEntries.Where(j => j.CompanyId == companyId && j.IdempotencyKey == openingKey).Select(j => j.Id)
+            .Concat(db.TradeDocuments.Where(d => d.CompanyId == companyId && d.ImportBatchId != null && d.JournalId != null).Select(d => d.JournalId!.Value));
+        return await (
+                from line in db.JournalLines
+                where line.CompanyId == companyId && line.IsPosted && line.EntryDate >= @from && line.EntryDate <= to
+                    && journalIds.Contains(line.JournalEntryId)
+                group line by line.AccountId into g
+                select new { AccountId = g.Key, Net = g.Sum(l => l.BaseDebit - l.BaseCredit) })
+            .ToDictionaryAsync(x => x.AccountId, x => x.Net, ct);
     }
 
     /// <summary>Net base-currency balance (debit minus credit) per account over posted journals.</summary>

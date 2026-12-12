@@ -60,6 +60,9 @@ public sealed class ImportService(
 
     public static string Template(ImportKind kind) => string.Join(",", Headings(kind)) + "\r\n";
 
+    /// <summary>The idempotency key of the opening trial balance journal, one per company.</summary>
+    public static string OpeningBalancesKey(Guid companyId) => $"migration:opening:{companyId}";
+
     public static IReadOnlyList<string> Headings(ImportKind kind) => Columns[kind].Required.Concat(Columns[kind].Optional).ToList();
 
     public async Task<ImportBatch> UploadAsync(Guid companyId, ImportKind kind, string fileName, string content, DateOnly? openingDate, CancellationToken ct)
@@ -375,7 +378,7 @@ public sealed class ImportService(
         CancellationToken ct)
     {
         var openingDate = batch.OpeningDate!.Value;
-        var key = $"migration:opening:{company.Id}";
+        var key = OpeningBalancesKey(company.Id);
         if (await db.JournalEntries.AnyAsync(j => j.CompanyId == company.Id && j.IdempotencyKey == key, ct))
         {
             errors.Add("Opening balances have already been imported for this company. Correct them with a journal.");
