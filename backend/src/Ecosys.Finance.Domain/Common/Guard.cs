@@ -12,6 +12,10 @@ internal static class Guard
         return trimmed;
     }
 
+    /// <summary>Rejects an unset date. A JSON body that leaves a date out binds to 0001-01-01.</summary>
+    public static DateOnly Date(DateOnly value, string field) =>
+        value == default ? throw new DomainException("validation", $"{field} is required.") : value;
+
     public static string? Optional(string? value, string field, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;

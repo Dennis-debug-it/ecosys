@@ -25,7 +25,7 @@ public sealed class JournalEntry : ITenantOwned
         CompanyId = companyId,
         Type = type,
         Status = JournalStatus.Draft,
-        EntryDate = entryDate,
+        EntryDate = Guard.Date(entryDate, "Journal date"),
         Description = Guard.Required(description, "Description", 500),
         Reference = Guard.Optional(reference, "Reference", 100),
         CreatedBy = Guard.Required(createdBy, "User", 100),
@@ -127,7 +127,7 @@ public sealed class JournalEntry : ITenantOwned
     public void UpdateHeader(DateOnly entryDate, string description, string? reference, DateOnly? autoReverseOn = null)
     {
         EnsureDraft();
-        EntryDate = entryDate;
+        EntryDate = Guard.Date(entryDate, "Journal date");
         Description = Guard.Required(description, "Description", 500);
         Reference = Guard.Optional(reference, "Reference", 100);
         SetAutoReverse(autoReverseOn);

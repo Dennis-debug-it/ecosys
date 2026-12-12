@@ -210,4 +210,16 @@ public class JournalPostingTests
         Assert.Equal(lines.Sum(l => l.BaseDebit), lines.Sum(l => l.BaseCredit));
         Assert.All(posted, j => Assert.True(j.Balance.IsBalanced));
     }
+
+    [Fact]
+    public void A_journal_needs_a_date()
+    {
+        var ex = Assert.ThrowsAny<DomainException>(() =>
+            JournalEntry.CreateDraft(CompanyId, JournalType.Manual, default, "No date", null, "maker", Now));
+        Assert.Equal("Journal date is required.", ex.Message);
+
+        var journal = Draft();
+        Assert.ThrowsAny<DomainException>(() => journal.UpdateHeader(default, "No date", null));
+        Assert.Equal(new DateOnly(2026, 7, 15), journal.EntryDate);
+    }
 }
