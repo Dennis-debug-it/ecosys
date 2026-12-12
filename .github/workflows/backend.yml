@@ -3,9 +3,9 @@ name: Backend
 on:
   push:
     branches: [main]
-    paths: ["backend/**", "deploy/backup/**", "deploy/perf/**", "deploy/postgres/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "deploy/backup/**", "deploy/perf/**", "deploy/pilot/**", "deploy/postgres/**", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", "deploy/backup/**", "deploy/perf/**", "deploy/postgres/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "deploy/backup/**", "deploy/perf/**", "deploy/pilot/**", "deploy/postgres/**", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -132,6 +132,18 @@ jobs:
 
       - name: Load sample books
         run: python3 -I deploy/perf/volume.py --url http://localhost:5219 --pg "host=localhost dbname=ecosys_finance user=postgres password=postgres" --scale 0.002 --expected-companies 1 --other-tenants 1 --out "$RUNNER_TEMP/tenants.json"
+
+      # A quarter of a realistic company through the API, checked against figures worked out independently (docs/pilot.md).
+      - name: Pilot pack
+        run: python3 -I deploy/pilot/pilot.py --url http://localhost:5219 --out "$RUNNER_TEMP/pilot"
+
+      - name: Pilot reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-reports
+          path: ${{ runner.temp }}/pilot
+          if-no-files-found: ignore
 
       - name: Back up
         run: bash deploy/backup/backup.sh

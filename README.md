@@ -6,7 +6,7 @@ Ecosys Finance: the financial management module of the Ecosys platform. See the 
 |---|---|
 | [`backend/`](backend/README.md) | ASP.NET Core API, EF Core, PostgreSQL: the Essentials edition. |
 | [`frontend/`](frontend/README.md) | React web app. |
-| [`docs/`](docs/decisions.md) | Design decisions taken in the code; [release acceptance tests](docs/acceptance.md); [non-functional targets](docs/nfr.md); [operations, backups and disaster recovery](docs/operations.md); [compliance pack](docs/compliance.md) (data protection, retention, tax adviser checklist). |
+| [`docs/`](docs/decisions.md) | Design decisions taken in the code; [release acceptance tests](docs/acceptance.md); [pilot pack](docs/pilot.md); [non-functional targets](docs/nfr.md); [operations, backups and disaster recovery](docs/operations.md); [compliance pack](docs/compliance.md) (data protection, retention, tax adviser checklist). |
 | `deploy/` | Nginx configuration (serves the web app and proxies `/api` to the API); `backup/` backup, restore and restore-test scripts; `perf/` the performance baseline. |
 | `docker-compose.yml` | Local stack: PostgreSQL, API and Nginx. |
 
