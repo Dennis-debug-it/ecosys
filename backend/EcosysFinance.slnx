@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ecosys.Finance.Api/Ecosys.Finance.Api.csproj" />
+    <Project Path="src/Ecosys.Finance.Domain/Ecosys.Finance.Domain.csproj" />
+    <Project Path="src/Ecosys.Finance.Infrastructure/Ecosys.Finance.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ecosys.Finance.Domain.Tests/Ecosys.Finance.Domain.Tests.csproj" />
+    <Project Path="tests/Ecosys.Finance.IntegrationTests/Ecosys.Finance.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

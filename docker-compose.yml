@@ -1,0 +1,53 @@
+# Local development stack: PostgreSQL, the Finance API, and Nginx serving the web app and proxying the API.
+# Not for production: it uses a development signing key and exposes the /dev/token endpoint.
+name: ecosys-finance
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ecosys_finance
+      POSTGRES_USER: ecosys
+      POSTGRES_PASSWORD: ecosys-dev-password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecosys -d ecosys_finance"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      # The API runs as the restricted app role; migrations run as the database owner.
+      ConnectionStrings__Finance: Host=db;Port=5432;Database=ecosys_finance;Username=ecosys_finance_app;Password=ecosys-app-dev-password
+      ConnectionStrings__FinanceMigrations: Host=db;Port=5432;Database=ecosys_finance;Username=ecosys;Password=ecosys-dev-password
+      Auth__Issuer: ecosys-dev
+      Auth__SigningKey: development-only-signing-key-change-me-0123456789
+      Database__MigrateOnStartup: "true"
+      ReverseProxy__TrustAllProxies: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  nginx:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      # Local development: the Development API's token endpoint. In production set OIDC_AUTHORITY and OIDC_CLIENT_ID.
+      DEV_SIGN_IN: "true"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  db-data:
