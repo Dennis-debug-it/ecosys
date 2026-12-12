@@ -1,0 +1,152 @@
+name: Backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "deploy/backup/**", "deploy/perf/**", "deploy/pilot/**", "deploy/postgres/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", "deploy/backup/**", "deploy/perf/**", "deploy/pilot/**", "deploy/postgres/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      ECOSYS_TEST_DB: Host=localhost;Port=5432;Username=postgres;Password=postgres
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Check migrations match the model
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/Ecosys.Finance.Infrastructure --startup-project src/Ecosys.Finance.Api --no-build --configuration Release
+
+      - name: Test
+        run: dotnet test --no-build -c Release --logger "trx;LogFileName=results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: backend/tests/**/TestResults/*.trx
+
+  docker-image:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t ecosys-finance-api:${{ github.sha }} backend
+
+  # Release test 13: a backup restores. Loads a small sample of books through the API and the volume loader, backs the
+  # database up with deploy/backup/backup.sh, then restores it into a scratch database and checks it with restore-test.sh.
+  backup-restore:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ecosys_finance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: ecosys_finance
+      BACKUP_DIR: /tmp/ecosys-backups
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+
+      # Client tools match the server's major version (16, as in docker-compose.yml): a newer pg_restore writes settings,
+      # such as transaction_timeout, that an older server rejects.
+      - name: PostgreSQL client 16
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_restore --version
+
+      - name: Application role
+        run: psql -v ON_ERROR_STOP=1 -f deploy/postgres/init/01-app-role.sql
+
+      - name: Start the API
+        working-directory: backend
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://localhost:5219
+        run: |
+          dotnet build -c Release src/Ecosys.Finance.Api
+          nohup dotnet run --no-build -c Release --project src/Ecosys.Finance.Api > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:5219/health && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+
+      - name: Load sample books
+        run: python3 -I deploy/perf/volume.py --url http://localhost:5219 --pg "host=localhost dbname=ecosys_finance user=postgres password=postgres" --scale 0.002 --expected-companies 1 --other-tenants 1 --out "$RUNNER_TEMP/tenants.json"
+
+      # A quarter of a realistic company through the API, checked against figures worked out independently (docs/pilot.md).
+      - name: Pilot pack
+        run: python3 -I deploy/pilot/pilot.py --url http://localhost:5219 --out "$RUNNER_TEMP/pilot"
+
+      - name: Pilot reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-reports
+          path: ${{ runner.temp }}/pilot
+          if-no-files-found: ignore
+
+      - name: Back up
+        run: bash deploy/backup/backup.sh
+
+      - name: Restore and check
+        run: bash deploy/backup/restore-test.sh

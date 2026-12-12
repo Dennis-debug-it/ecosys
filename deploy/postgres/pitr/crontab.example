@@ -1,0 +1,7 @@
+# pgBackRest schedule for the postgres user (crontab -u postgres). Times are EAT (server in Africa/Nairobi).
+# A full backup every Sunday, a differential every other night, outside business hours. WAL is archived continuously.
+# Each job writes to syslog; alert on any non-zero exit (see docs/operations.md, "Monitoring and alerts").
+0 1 * * 0   pgbackrest --stanza=ecosys --type=full backup  2>&1 | logger -t pgbackrest
+0 1 * * 1-6 pgbackrest --stanza=ecosys --type=diff backup  2>&1 | logger -t pgbackrest
+# Daily: prove WAL reaches the archive and the repository answers.
+30 6 * * *  pgbackrest --stanza=ecosys check               2>&1 | logger -t pgbackrest
