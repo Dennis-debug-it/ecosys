@@ -204,6 +204,18 @@ import_file("OpeningBalances", ["account_code,debit,credit"] + [f"{c},{dr or ''}
             opening=True)
 post(OPENING, *[(c, dr, cr) for c, (dr, cr) in OPENING_TB.items()])
 
+# The bank at cut-over: cheque 000449 to Upperhill for December rent was in the old books but not yet presented,
+# so KCB's own balance at 31 December is higher than the books. The opening position records that, and the
+# cheque clears on the January statement.
+CUT_OVER = date(2025, 12, 31)
+OLD_CHEQUE = D("120000")
+opening_statement_balance = OPENING_TB["1110"][0] + OLD_CHEQUE
+opening_position = maker("PUT", f"/bank-accounts/{kcb['id']}/opening-position", {
+    "cutOverDate": iso(CUT_OVER), "statementBalance": str(opening_statement_balance),
+    "items": [{"date": "2025-12-24", "description": "Cheque to Upperhill Properties, December rent", "amount": str(-OLD_CHEQUE),
+               "reference": "CHQ 000449"}]})
+print(f"  Bank opening position: KCB statement {opening_statement_balance:,.2f}, one cheque unpresented")
+
 PARTIES = {p["code"]: p["id"] for p in maker("GET", "/customers") + maker("GET", "/suppliers")}
 OPEN_DOCS = {doc["number"]: doc["id"] for path in ("/sales-invoices", "/bills") for doc in maker("GET", f"{path}?pageSize=100")["items"]}
 
@@ -403,15 +415,13 @@ for m in (1, 2, 3):
 
 MONTH_ENDS = {1: d(1, 31), 2: d(2, 28), 3: d(3, 31)}
 CHARGES = {1: D("1250"), 2: D("1180"), 3: D("1320")}
-opening_bank = OPENING_TB["1110"][0]
 moves = sorted(BANK_MOVES, key=lambda x: x[0])
+moves.append((d(1, 6), "Cheque paid", "CHQ 000449", -OLD_CHEQUE))
 for m, charge in CHARGES.items():
     moves.append((MONTH_ENDS[m], "Ledger fee and SMS charges", "", -charge))
 moves.sort(key=lambda x: (x[0], x[3] < 0))
-rows = [["Date", "Description", "Reference", "Money In", "Money Out", "Balance"],
-        # The statement's opening balance, matched to the migrated bank balance.
-        ["01/01/2026", "Balance brought forward", "", f"{opening_bank:.2f}", "", f"{opening_bank:.2f}"]]
-balance = opening_bank
+rows = [["Date", "Description", "Reference", "Money In", "Money Out", "Balance"]]
+balance = opening_statement_balance
 for when, text, reference, amount in moves:
     balance += amount
     rows.append([when.strftime("%d/%m/%Y"), text, reference, f"{amount:.2f}" if amount > 0 else "", f"{-amount:.2f}" if amount < 0 else "", f"{balance:.2f}"])
@@ -436,6 +446,9 @@ check("Bank", "Book balance at 31 March", expected_balance("1110", d(3, 31)), pr
 check("Bank", "Uncleared payments at 31 March (cheque 000457)", D("232000"), sum((i["amount"] for i in preview["unclearedPayments"]), ZERO))
 check("Bank", "Uncleared receipts at 31 March", 0, sum((i["amount"] for i in preview["unclearedReceipts"]), ZERO))
 check("Bank", "Reconciliation difference at 31 March", 0, preview["difference"])
+cleared = [l for l in maker("GET", f"/bank-accounts/{kcb['id']}/statement-lines?matched=true") if l["reference"] == "CHQ 000449"]
+check("Bank", "Cheque unpresented at cut-over cleared against the opening position", 1,
+      1 if cleared and cleared[0]["matchedOpeningItemId"] == opening_position["items"][0]["id"] else 0)
 if preview["difference"] == 0 and not preview["unmatchedStatementLines"]:
     maker("POST", f"/bank-accounts/{kcb['id']}/reconciliations", {"statementDate": "2026-03-31", "statementBalance": statement_balance})
 

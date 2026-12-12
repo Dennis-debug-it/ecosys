@@ -194,6 +194,10 @@ The Development token endpoint remains for local use; it does not exist outside 
 
 History must be imported before the opening balances. The opening balance import then posts only the difference between the ledger and the go-live trial balance for each account; income and expenses from earlier fiscal years count as retained earnings. For a foreign-currency account the difference is posted at the trial balance's rate, with any remaining base-currency difference as an exchange adjustment. The clearing account then ends at nil.
 
+### Bank accounts at cut-over
+
+**Implemented.** After the opening balances, each migrated bank account takes an opening position: the cut-over date (the last day in the old system), the balance on the bank's own statement that day, and the receipts not yet credited and payments not yet presented. The books at cut-over, meaning every ledger line on the account dated up to the cut-over plus the opening balances journal, must equal the statement balance plus those items, or the position is refused. Reconciliation then treats those ledger lines as cleared and lists the open items in their place until a statement line is matched to each, automatically (by amount, or by reference for up to 90 days) or by hand. Statement lines dated on or before the cut-over are ignored, so no brought-forward line is needed. The position can be replaced until one of its items is matched or a reconciliation is completed.
+
 ## 16. Document output and attachments
 
 **Implemented.**

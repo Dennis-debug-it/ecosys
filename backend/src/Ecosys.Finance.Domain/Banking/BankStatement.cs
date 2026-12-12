@@ -75,7 +75,11 @@ public sealed class BankStatementLine : ITenantOwned
     public string? MatchedBy { get; private set; }
     public DateTimeOffset? MatchedAt { get; private set; }
     public Guid? ReconciliationId { get; private set; }
-    public bool IsMatched => MatchedJournalLineId is not null;
+
+    /// <summary>Set instead of <see cref="MatchedJournalLineId"/> when the line clears an item uncleared at cut-over.</summary>
+    public Guid? MatchedOpeningItemId { get; private set; }
+
+    public bool IsMatched => MatchedJournalLineId is not null || MatchedOpeningItemId is not null;
 
     public void Match(Guid journalLineId, decimal debit, decimal credit, string userId, DateTimeOffset now)
     {
@@ -88,11 +92,23 @@ public sealed class BankStatementLine : ITenantOwned
         MatchedAt = now;
     }
 
+    public void MatchOpening(BankOpeningItem item, string userId, DateTimeOffset now)
+    {
+        if (IsMatched) throw new ConflictException("already_matched", "This statement line is already matched.");
+        if (item.BankAccountId != BankAccountId) throw new DomainException("validation", "That opening item belongs to another bank account.");
+        if (item.Amount != Amount)
+            throw new DomainException("amount_mismatch", $"The statement shows {Amount}; the opening item is {item.Amount}.");
+        MatchedOpeningItemId = item.Id;
+        MatchedBy = userId;
+        MatchedAt = now;
+    }
+
     public void Unmatch(BankAccount account)
     {
         if (!IsMatched) throw new DomainException("not_matched", "This statement line is not matched.");
         account.EnsureNotReconciled(Date);
         MatchedJournalLineId = null;
+        MatchedOpeningItemId = null;
         MatchedBy = null;
         MatchedAt = null;
     }

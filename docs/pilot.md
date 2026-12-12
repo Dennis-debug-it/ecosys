@@ -8,13 +8,13 @@ Mlima Facilities Ltd (made up) maintains buildings and data centres in Nairobi. 
 
 | | What the pilot does |
 |---|---|
-| **Migration** | Imports 3 customers (one an appointed withholding VAT agent), 3 suppliers (one a consultant subject to 5% withholding tax), 2 open invoices, 1 open bill and the trial balance at 31 December 2025. |
+| **Migration** | Imports 3 customers (one an appointed withholding VAT agent), 3 suppliers (one a consultant subject to 5% withholding tax), 2 open invoices, 1 open bill and the trial balance at 31 December 2025, then records the bank's position at cut-over: a December rent cheque that KCB had not yet paid. |
 | **Sales** | Monthly maintenance invoices at 16% VAT, one ad hoc repair. Customers pay the previous month's invoice; the agent deducts 2% withholding VAT; one customer pays part; one pays by M-Pesa. |
 | **Purchases** | Rent and materials bills entered by the accountant and approved by the finance manager; materials paid the next month; consultants paid net of 5% withholding tax; the March materials payment is a cheque that has not cleared. |
 | **Payroll** | Posted each month by the payroll system through `/postings`: gross pay, PAYE, NSSF, SHIF and housing levy, net pay out of the bank. |
 | **Tax payments** | PAYE and statutory deductions by the 9th, VAT and withholding tax by the 20th, each as a manual journal approved by a second person. |
 | **Fixed assets** | A service van bought in January for KES 3,600,000 and depreciated over 48 months. |
-| **Bank** | The quarter's KCB statement imported, bank charges booked from it, and the account reconciled at 31 March. |
+| **Bank** | The quarter's KCB statement imported, the December cheque cleared against the opening position, bank charges booked from the statement, and the account reconciled at 31 March. |
 
 ## What it checks
 
@@ -24,9 +24,9 @@ Every expected figure comes from the transactions alone, by the plain rules of d
 - the VAT return: output VAT, input VAT, withholding VAT credits and net VAT payable;
 - the receivables, payables and fixed asset registers with their control accounts;
 - the profit and loss, balance sheet and cash flow with the ledger;
-- the bank reconciliation at 31 March: book balance, the uncleared cheque, no difference.
+- the bank reconciliation at 31 March: book balance, the uncleared cheque, the cheque from before cut-over cleared, no difference.
 
-All 108 checks agree. The quarter's profit is KES 401,250.
+All 109 checks agree. The quarter's profit is KES 401,250.
 
 ## Running it
 
@@ -58,5 +58,5 @@ Real opening balances from a real client's old system, run the same way, are the
 |---|---|
 | The first cash flow after a migration counted the opening balances as January cash flows: opening cash showed as zero and retained earnings as financing. | Fixed in the cash flow pull request. |
 | The VAT return's "ledger" figures are the month's net movement on the VAT accounts, so they include the journal that pays last month's VAT (and, in the first month, the migrated balance). The Tax page then warns of a difference every month. | Open. A "settle VAT for the period" action that the check leaves out would fix it; this changes how VAT is cleared, so it needs a decision. |
-| A migrated bank balance shows as an uncleared receipt in the bank reconciliation unless the first statement carries a "balance brought forward" line, which the pilot adds. Cheques still uncleared in the old system at cut-over cannot be brought in. | Open. An opening reconciliation step in the migration would fix both. |
+| A migrated bank balance shows as an uncleared receipt in the bank reconciliation unless the first statement carries a "balance brought forward" line, which the pilot adds. Cheques still uncleared in the old system at cut-over cannot be brought in. | Fixed: each bank account takes an opening position (the bank's balance at cut-over and the items not yet through the bank). The pilot no longer adds a brought-forward line. |
 | A journal draft without a date is accepted; it fails only when posted, with "No accounting period covers 0001-01-01". | Fixed: a journal with no date is refused when the draft is saved. |

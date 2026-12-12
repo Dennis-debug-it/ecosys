@@ -49,6 +49,8 @@ public sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> options,
     public DbSet<Domain.Banking.BankStatementImport> BankStatementImports => Set<Domain.Banking.BankStatementImport>();
     public DbSet<Domain.Banking.BankStatementLine> BankStatementLines => Set<Domain.Banking.BankStatementLine>();
     public DbSet<Domain.Banking.BankReconciliation> BankReconciliations => Set<Domain.Banking.BankReconciliation>();
+    public DbSet<Domain.Banking.BankOpeningPosition> BankOpeningPositions => Set<Domain.Banking.BankOpeningPosition>();
+    public DbSet<Domain.Banking.BankOpeningItem> BankOpeningItems => Set<Domain.Banking.BankOpeningItem>();
 
     /// <summary>Not tenant-owned: looked up by callback secret to find the tenant. Always filter by tenant when listing.</summary>
     public DbSet<Domain.Banking.MpesaEndpoint> MpesaEndpoints => Set<Domain.Banking.MpesaEndpoint>();

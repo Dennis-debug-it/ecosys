@@ -12,9 +12,20 @@ namespace Ecosys.Finance.Infrastructure.Services.Banking;
 
 public sealed record ImportResult(BankStatementImport Import, int Matched);
 
+/// <summary>
+/// A bank account's cut-over to Ecosys Finance: the last day in the old system, and the migrated opening balances
+/// journal, which is dated the first day in Ecosys Finance but belongs to the old system's position.
+/// </summary>
+public sealed record CutOver(DateOnly Date, Guid? OpeningJournalId)
+{
+    /// <summary>True for a ledger line the opening position already accounts for.</summary>
+    public bool Covers(BookLine line) => !line.IsOpeningItem && (line.Date <= Date || line.JournalId == OpeningJournalId);
+}
+
 /// <summary>A posted ledger line on a bank account's ledger account, with its journal's details.</summary>
+/// <remarks>An item uncleared at cut-over is shown as a book line too, with <see cref="IsOpeningItem"/> set and its own id.</remarks>
 public sealed record BookLine(Guid JournalLineId, Guid JournalId, string? Number, DateOnly Date, string? Reference, string Description,
-    decimal Amount, Guid? ReversesJournalId, bool IsReversed)
+    decimal Amount, Guid? ReversesJournalId, bool IsReversed, bool IsOpeningItem)
 {
     /// <summary>A voided item: the original or its reversal. Real bank lines rarely belong to these.</summary>
     public bool IsVoidPair => IsReversed || ReversesJournalId is not null;
@@ -74,7 +85,9 @@ public sealed class StatementService(
     {
         await banks.GetAsync(companyId, bankAccountId, ct);
         var query = db.BankStatementLines.AsNoTracking().Where(l => l.BankAccountId == bankAccountId);
-        if (matched is { } m) query = m ? query.Where(l => l.MatchedJournalLineId != null) : query.Where(l => l.MatchedJournalLineId == null);
+        if (matched is { } m)
+            query = m ? query.Where(l => l.MatchedJournalLineId != null || l.MatchedOpeningItemId != null)
+                : query.Where(l => l.MatchedJournalLineId == null && l.MatchedOpeningItemId == null);
         if (from is { } f) query = query.Where(l => l.Date >= f);
         if (to is { } t) query = query.Where(l => l.Date <= t);
         return await query.OrderBy(l => l.Date).ThenBy(l => l.Amount).Take(2000).ToListAsync(ct);
@@ -87,14 +100,25 @@ public sealed class StatementService(
     public async Task<int> AutoMatchAsync(Guid companyId, Guid bankAccountId, CancellationToken ct)
     {
         var bank = await banks.GetAsync(companyId, bankAccountId, ct);
+        var cutOver = await CutOverAsync(companyId, bank.Id, ct);
+        var cutOverDate = cutOver?.Date;
         var statement = await db.BankStatementLines
-            .Where(l => l.BankAccountId == bank.Id && l.MatchedJournalLineId == null && l.ReconciliationId == null)
+            .Where(l => l.BankAccountId == bank.Id && l.MatchedJournalLineId == null && l.MatchedOpeningItemId == null && l.ReconciliationId == null)
+            .Where(l => cutOverDate == null || l.Date > cutOverDate)
             .OrderBy(l => l.Date).ToListAsync(ct);
         if (statement.Count == 0) return 0;
 
         var from = statement.Min(l => l.Date).AddDays(-ReferenceWindowDays);
         var to = statement.Max(l => l.Date).AddDays(ReferenceWindowDays);
         var candidates = (await UnmatchedBookLinesAsync(companyId, bank, from, to, ct)).ToList();
+        var openingItems = new Dictionary<Guid, BankOpeningItem>();
+        if (cutOver is not null)
+        {
+            // Ledger lines up to the cut-over are represented by the opening position; its open items take their place.
+            candidates.RemoveAll(cutOver.Covers);
+            openingItems = (await UnmatchedOpeningItemsAsync(bank.Id, ct)).ToDictionary(i => i.Id);
+            candidates.AddRange(openingItems.Values.Select(OpeningLine));
+        }
 
         var matched = 0;
         foreach (var line in statement)
@@ -111,7 +135,8 @@ public sealed class StatementService(
                 .Select(c => c.Line)
                 .FirstOrDefault();
             if (best is null) continue;
-            line.Match(best.JournalLineId, Math.Max(best.Amount, 0), Math.Max(-best.Amount, 0), user.UserId, clock.GetUtcNow());
+            if (best.IsOpeningItem) line.MatchOpening(openingItems[best.JournalLineId], user.UserId, clock.GetUtcNow());
+            else line.Match(best.JournalLineId, Math.Max(best.Amount, 0), Math.Max(-best.Amount, 0), user.UserId, clock.GetUtcNow());
             candidates.Remove(best);
             matched++;
         }
@@ -124,8 +149,20 @@ public sealed class StatementService(
         var bank = await banks.GetAsync(companyId, bankAccountId, ct);
         var line = await LineAsync(bank, lineId, ct);
         bank.EnsureNotReconciled(line.Date);
-        var book = await BookLinesQuery(companyId, bank, null, null).SingleOrDefaultAsync(b => b.JournalLineId == request.JournalLineId, ct)
-            ?? throw new NotFoundException("Ledger line on this bank account", request.JournalLineId);
+        if ((request.JournalLineId is null) == (request.OpeningItemId is null))
+            throw new DomainException("validation", "Give either a ledger line or an opening item to match.");
+        if (request.OpeningItemId is { } itemId)
+        {
+            var item = await db.BankOpeningItems.SingleOrDefaultAsync(i => i.Id == itemId && i.BankAccountId == bank.Id, ct)
+                ?? throw new NotFoundException("Opening item on this bank account", itemId);
+            if (await db.BankStatementLines.AnyAsync(l => l.MatchedOpeningItemId == item.Id, ct))
+                throw new ConflictException("already_matched", "That opening item is already matched to a statement line.");
+            line.MatchOpening(item, user.UserId, clock.GetUtcNow());
+            await SaveAsync(ct);
+            return line;
+        }
+        var book = await BookLinesQuery(companyId, bank, null, null).SingleOrDefaultAsync(b => b.JournalLineId == request.JournalLineId!.Value, ct)
+            ?? throw new NotFoundException("Ledger line on this bank account", request.JournalLineId!.Value);
         if (await db.BankStatementLines.AnyAsync(l => l.MatchedJournalLineId == book.JournalLineId, ct))
             throw new ConflictException("already_matched", "That ledger line is already matched to a statement line.");
         line.Match(book.JournalLineId, Math.Max(book.Amount, 0), Math.Max(-book.Amount, 0), user.UserId, clock.GetUtcNow());
@@ -179,8 +216,32 @@ public sealed class StatementService(
         if (unmatchedOnly) query = query.Where(x => !db.BankStatementLines.Any(s => s.MatchedJournalLineId == x.line.Id));
         return query.Select(x => new BookLine(x.line.Id, x.journal.Id, x.journal.Number, x.journal.EntryDate, x.journal.Reference,
             x.journal.Description, x.line.Debit - x.line.Credit, x.journal.ReversesJournalId,
-            db.JournalEntries.Any(r => r.ReversesJournalId == x.journal.Id)));
+            db.JournalEntries.Any(r => r.ReversesJournalId == x.journal.Id), false));
     }
+
+    /// <summary>The bank account's cut-over, when an opening position is recorded.</summary>
+    internal async Task<CutOver?> CutOverAsync(Guid companyId, Guid bankAccountId, CancellationToken ct)
+    {
+        var date = await db.BankOpeningPositions.AsNoTracking().Where(p => p.BankAccountId == bankAccountId)
+            .Select(p => (DateOnly?)p.CutOverDate).SingleOrDefaultAsync(ct);
+        return date is { } d ? new CutOver(d, await OpeningJournalIdAsync(companyId, ct)) : null;
+    }
+
+    internal async Task<Guid?> OpeningJournalIdAsync(Guid companyId, CancellationToken ct)
+    {
+        var key = Migration.ImportService.OpeningBalancesKey(companyId);
+        return await db.JournalEntries.AsNoTracking()
+            .Where(j => j.CompanyId == companyId && j.IdempotencyKey == key && j.Status == JournalStatus.Posted)
+            .Select(j => (Guid?)j.Id).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>Opening items that no statement line has cleared yet.</summary>
+    internal async Task<List<BankOpeningItem>> UnmatchedOpeningItemsAsync(Guid bankAccountId, CancellationToken ct) =>
+        await db.BankOpeningItems.Where(i => i.BankAccountId == bankAccountId && !db.BankStatementLines.Any(s => s.MatchedOpeningItemId == i.Id))
+            .OrderBy(i => i.LineNumber).ToListAsync(ct);
+
+    internal static BookLine OpeningLine(BankOpeningItem i) =>
+        new(i.Id, Guid.Empty, null, i.Date, i.Reference, i.Description, i.Amount, null, false, true);
 
     private static bool Mentions(string? text, string? token) =>
         !string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(token) && token.Trim().Length >= 4

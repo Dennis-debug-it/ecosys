@@ -106,6 +106,73 @@ public sealed class BankingTests(FinanceApiFactory factory) : IClassFixture<Fina
     }
 
     [Fact]
+    public async Task Opening_position_carries_items_uncleared_at_cut_over_into_reconciliation()
+    {
+        var b = await TemplateBooks.Create(factory);
+        var bank = await Bank(b, "KCB", "1110");
+        var cutOver = new DateOnly(2026, 1, 5);
+        await b.Post("opening", new DateOnly(2026, 1, 1), Books.Dr(b.Account("1110"), 500_000m), Books.Cr(b.Account("3100"), 500_000m));
+        await b.Post("old-cheque", new DateOnly(2026, 1, 3), Books.Dr(b.Account("6200"), 40_000m), Books.Cr(b.Account("1110"), 40_000m));
+
+        // The books show 460,000 at cut-over; the bank shows 480,000 because cheque 000777 is unpresented
+        // and a 20,000 deposit is not yet credited.
+        BankOpeningItemRequest[] items =
+        [
+            new(new DateOnly(2026, 1, 3), "Cheque to landlord", -40_000m, "CHQ 000777"),
+            new(new DateOnly(2026, 1, 4), "Deposit, cash sales", 20_000m, "DEP 551"),
+        ];
+        Assert.Equal("opening_out_of_balance", await b.Maker.Fails(HttpMethod.Put, b.Url($"/bank-accounts/{bank.Id}/opening-position"),
+            new SetBankOpeningRequest(cutOver, 470_000m, items), HttpStatusCode.UnprocessableEntity));
+        Assert.Equal("validation", await b.Maker.Fails(HttpMethod.Put, b.Url($"/bank-accounts/{bank.Id}/opening-position"),
+            new SetBankOpeningRequest(cutOver, 480_000m, [items[0] with { Date = new DateOnly(2026, 1, 6) }, items[1]]), HttpStatusCode.BadRequest));
+        var opening = await b.Maker.Send<BankOpeningPositionResponse>(HttpMethod.Put, b.Url($"/bank-accounts/{bank.Id}/opening-position"),
+            new SetBankOpeningRequest(cutOver, 480_000m, items), HttpStatusCode.OK);
+        Assert.Equal((460_000m, 2), (opening.BookBalance, opening.Items.Count));
+        Assert.Equal(opening.Id, (await b.Maker.Get<BankOpeningPositionResponse>(b.Url($"/bank-accounts/{bank.Id}/opening-position"))).Id);
+
+        var atCutOver = await b.Maker.Get<ReconciliationPreview>(b.Url($"/bank-accounts/{bank.Id}/reconciliation?asOf=2026-01-05&statementBalance=480000"));
+        Assert.Equal(0m, atCutOver.Difference);
+        Assert.Equal(20_000m, atCutOver.UnclearedReceipts.Single().Amount);
+        Assert.Equal(40_000m, atCutOver.UnclearedPayments.Single().Amount);
+
+        // January: both items clear, and a new receipt. The line before the cut-over is history the opening balance covers.
+        await b.Post("jan-receipt", new DateOnly(2026, 1, 10), Books.Dr(b.Account("1110"), 30_000m), Books.Cr(b.Account("4200"), 30_000m));
+        var import = await Import(b, bank, """
+            Date,Description,Reference,Amount,Balance
+            2026-01-02,Old system item,,100,480000
+            2026-01-08,Cash deposit,DEP 551,20000,500000
+            2026-01-11,Transfer in,,30000,530000
+            2026-01-12,Cheque paid,CHQ 000777,-40000,490000
+            """);
+        Assert.Equal(3, import.Matched);
+        var january = await b.Maker.Get<ReconciliationPreview>(b.Url($"/bank-accounts/{bank.Id}/reconciliation?asOf=2026-01-31&statementBalance=490000"));
+        Assert.Equal((490_000m, 0m), (january.BookBalance, january.Difference!.Value));
+        Assert.Empty(january.UnclearedReceipts);
+        Assert.Empty(january.UnclearedPayments);
+        Assert.Empty(january.UnmatchedStatementLines);
+
+        // An opening item can also be matched by hand, and only once.
+        var cheque = (await b.Maker.Get<List<StatementLineResponse>>(b.Url($"/bank-accounts/{bank.Id}/statement-lines?matched=true")))
+            .Single(l => l.Amount == -40_000m);
+        Assert.Equal(opening.Items[0].Id, cheque.MatchedOpeningItemId);
+        Assert.Equal("opening_in_use", await b.Maker.Fails(HttpMethod.Put, b.Url($"/bank-accounts/{bank.Id}/opening-position"),
+            new SetBankOpeningRequest(cutOver, 480_000m, items), HttpStatusCode.Conflict));
+        await b.Maker.Send<StatementLineResponse>(HttpMethod.Delete, b.Url($"/bank-accounts/{bank.Id}/statement-lines/{cheque.Id}/match"), null, HttpStatusCode.OK);
+        var deposit = (await b.Maker.Get<List<StatementLineResponse>>(b.Url($"/bank-accounts/{bank.Id}/statement-lines?matched=true")))
+            .Single(l => l.Amount == 20_000m);
+        Assert.Equal("already_matched", await b.Maker.Fails(HttpMethod.Post, b.Url($"/bank-accounts/{bank.Id}/statement-lines/{cheque.Id}/match"),
+            new MatchRequest(null, deposit.MatchedOpeningItemId), HttpStatusCode.Conflict));
+        await b.Maker.Post<StatementLineResponse>(b.Url($"/bank-accounts/{bank.Id}/statement-lines/{cheque.Id}/match"),
+            new MatchRequest(null, opening.Items[0].Id));
+
+        var done = await b.Maker.Post<BankReconciliationResponse>(b.Url($"/bank-accounts/{bank.Id}/reconciliations"),
+            new CompleteReconciliationRequest(new DateOnly(2026, 1, 31), 490_000m), HttpStatusCode.Created);
+        Assert.Equal((0m, 0m), (done.UnclearedReceipts, done.UnclearedPayments));
+        Assert.Equal("already_reconciled", await b.Maker.Fails(HttpMethod.Put, b.Url($"/bank-accounts/{bank.Id}/opening-position"),
+            new SetBankOpeningRequest(cutOver, 480_000m, items), HttpStatusCode.Conflict));
+    }
+
+    [Fact]
     public async Task Cashbook_entry_adds_vat_and_rejects_control_accounts()
     {
         var b = await TemplateBooks.Create(factory);

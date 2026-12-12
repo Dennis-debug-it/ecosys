@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecosys.Finance.Infrastructure.Services.Banking;
 
-public sealed record ReconciliationItem(Guid Id, DateOnly Date, string? Number, string? Reference, string? Description, decimal Amount);
+/// <summary>An uncleared or unmatched item. <see cref="IsOpeningItem"/> marks an item uncleared at cut-over; match to it with its id as the opening item.</summary>
+public sealed record ReconciliationItem(Guid Id, DateOnly Date, string? Number, string? Reference, string? Description, decimal Amount, bool IsOpeningItem = false);
 
 /// <summary>
 /// The reconciliation as at a statement date. Adjusted book balance = book balance − receipts not yet in the
@@ -28,10 +29,22 @@ public sealed class BankReconciliationService(
     {
         var bank = await banks.GetAsync(companyId, bankAccountId, ct);
         var book = await statements.BookLinesQuery(companyId, bank, null, asOf).ToListAsync(ct);
-        var statement = await db.BankStatementLines.AsNoTracking().Where(l => l.BankAccountId == bank.Id && l.Date <= asOf).ToListAsync(ct);
+        var cutOver = await statements.CutOverAsync(companyId, bank.Id, ct);
+        var cutOverDate = cutOver?.Date;
+        // With an opening position, statement lines up to the cut-over are history the opening statement balance already covers.
+        var statement = await db.BankStatementLines.AsNoTracking()
+            .Where(l => l.BankAccountId == bank.Id && l.Date <= asOf && (cutOverDate == null || l.Date > cutOverDate)).ToListAsync(ct);
 
         var clearedIds = statement.Where(l => l.MatchedJournalLineId is not null).Select(l => l.MatchedJournalLineId!.Value).ToHashSet();
         var uncleared = book.Where(b => !clearedIds.Contains(b.JournalLineId)).ToList();
+        if (cutOver is not null)
+        {
+            // Ledger lines up to the cut-over count as cleared; the opening items still waiting for the bank take their place.
+            uncleared.RemoveAll(cutOver.Covers);
+            var clearedItems = statement.Where(l => l.MatchedOpeningItemId is not null).Select(l => l.MatchedOpeningItemId!.Value).ToHashSet();
+            var items = await db.BankOpeningItems.AsNoTracking().Where(i => i.BankAccountId == bank.Id && i.Date <= asOf).ToListAsync(ct);
+            uncleared.AddRange(items.Where(i => !clearedItems.Contains(i.Id)).Select(StatementService.OpeningLine));
+        }
 
         // A voided receipt or payment that never reached the bank: the original and its reversal cancel out.
         var unclearedJournals = uncleared.Select(b => b.JournalId).ToHashSet();
@@ -41,7 +54,7 @@ public sealed class BankReconciliationService(
 
         // On the statement by this date, but in the books only later (or not at all).
         var bookIds = book.Select(b => b.JournalLineId).ToHashSet();
-        var unmatched = statement.Where(l => l.MatchedJournalLineId is null).Select(Item).ToList();
+        var unmatched = statement.Where(l => !l.IsMatched).Select(Item).ToList();
         var bankOnly = statement.Where(l => l.MatchedJournalLineId is { } id && !bookIds.Contains(id)).Select(Item).ToList();
 
         var bookBalance = book.Sum(b => b.Amount);
@@ -58,8 +71,10 @@ public sealed class BankReconciliationService(
     {
         var preview = await PreviewAsync(companyId, bankAccountId, request.StatementDate, request.StatementBalance, ct);
         var bank = await banks.GetAsync(companyId, bankAccountId, ct);
+        var cutOverDate = (await statements.CutOverAsync(companyId, bank.Id, ct))?.Date;
         var lines = await db.BankStatementLines
-            .Where(l => l.BankAccountId == bank.Id && l.Date <= request.StatementDate && l.ReconciliationId == null && l.MatchedJournalLineId != null)
+            .Where(l => l.BankAccountId == bank.Id && l.Date <= request.StatementDate && l.ReconciliationId == null
+                && (l.MatchedJournalLineId != null || l.MatchedOpeningItemId != null) && (cutOverDate == null || l.Date > cutOverDate))
             .ToListAsync(ct);
 
         var reconciliation = BankReconciliation.Complete(bank, request.StatementDate, request.StatementBalance, preview.BookBalance,
@@ -76,7 +91,7 @@ public sealed class BankReconciliationService(
         return await db.BankReconciliations.AsNoTracking().Where(r => r.BankAccountId == bankAccountId).OrderByDescending(r => r.StatementDate).ToListAsync(ct);
     }
 
-    private static ReconciliationItem Item(BookLine b) => new(b.JournalLineId, b.Date, b.Number, b.Reference, b.Description, b.Amount);
+    private static ReconciliationItem Item(BookLine b) => new(b.JournalLineId, b.Date, b.Number, b.Reference, b.Description, b.Amount, b.IsOpeningItem);
 
     private static ReconciliationItem Item(BankStatementLine l) => new(l.Id, l.Date, null, l.Reference, l.Description, l.Amount);
 }

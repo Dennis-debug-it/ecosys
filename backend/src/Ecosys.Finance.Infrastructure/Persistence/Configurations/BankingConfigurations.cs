@@ -116,6 +116,36 @@ internal sealed class BankStatementLineConfiguration : IEntityTypeConfiguration<
         b.HasOne<BankStatementImport>().WithMany().HasForeignKey(x => x.ImportId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.MatchedJournalLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<BankReconciliation>().WithMany().HasForeignKey(x => x.ReconciliationId).OnDelete(DeleteBehavior.Restrict);
+        // An opening item clears through the bank once, and a line clears a ledger line or an opening item, not both.
+        b.HasIndex(x => new { x.TenantId, x.MatchedOpeningItemId }).IsUnique().HasFilter("matched_opening_item_id IS NOT NULL");
+        b.HasOne<BankOpeningItem>().WithMany().HasForeignKey(x => x.MatchedOpeningItemId).OnDelete(DeleteBehavior.Restrict);
+        b.ToTable(t => t.HasCheckConstraint("ck_bank_statement_lines_one_match",
+            "matched_journal_line_id IS NULL OR matched_opening_item_id IS NULL"));
+    }
+}
+
+internal sealed class BankOpeningPositionConfiguration : IEntityTypeConfiguration<BankOpeningPosition>
+{
+    public void Configure(EntityTypeBuilder<BankOpeningPosition> b)
+    {
+        b.Amount(x => x.StatementBalance);
+        b.Property(x => x.CreatedBy).HasMaxLength(100);
+        b.Ignore(x => x.ExpectedBookBalance);
+        b.HasIndex(x => new { x.TenantId, x.BankAccountId }).IsUnique();
+        b.HasOne<BankAccount>().WithMany().HasForeignKey(x => x.BankAccountId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Items).HasField("_items").UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+internal sealed class BankOpeningItemConfiguration : IEntityTypeConfiguration<BankOpeningItem>
+{
+    public void Configure(EntityTypeBuilder<BankOpeningItem> b)
+    {
+        b.Amount(x => x.Amount);
+        b.Property(x => x.Reference).HasMaxLength(100);
+        b.Property(x => x.Description).HasMaxLength(500);
+        b.HasIndex(x => new { x.TenantId, x.BankAccountId });
     }
 }
 

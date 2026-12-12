@@ -38,10 +38,21 @@ public sealed record CashbookEntryResponse(
 
 public sealed record StatementLineResponse(
     Guid Id, DateOnly Date, string? Description, string? Reference, decimal Amount, decimal? Balance,
-    Guid? MatchedJournalLineId, string? MatchedBy, Guid? ReconciliationId)
+    Guid? MatchedJournalLineId, string? MatchedBy, Guid? ReconciliationId, Guid? MatchedOpeningItemId)
 {
     public static StatementLineResponse From(BankStatementLine l) => new(l.Id, l.Date, l.Description, l.Reference, l.Amount, l.Balance,
-        l.MatchedJournalLineId, l.MatchedBy, l.ReconciliationId);
+        l.MatchedJournalLineId, l.MatchedBy, l.ReconciliationId, l.MatchedOpeningItemId);
+}
+
+public sealed record BankOpeningItemResponse(Guid Id, int LineNumber, DateOnly Date, string? Reference, string Description, decimal Amount);
+
+public sealed record BankOpeningPositionResponse(
+    Guid Id, Guid BankAccountId, DateOnly CutOverDate, decimal StatementBalance, decimal BookBalance,
+    IReadOnlyList<BankOpeningItemResponse> Items, string CreatedBy, DateTimeOffset CreatedAt)
+{
+    public static BankOpeningPositionResponse From(BankOpeningPosition p) => new(p.Id, p.BankAccountId, p.CutOverDate, p.StatementBalance,
+        p.ExpectedBookBalance, p.Items.OrderBy(i => i.LineNumber).Select(i => new BankOpeningItemResponse(i.Id, i.LineNumber, i.Date, i.Reference, i.Description, i.Amount)).ToList(),
+        p.CreatedBy, p.CreatedAt);
 }
 
 public sealed record StatementImportResponse(Guid Id, string FileName, int LineCount, int DuplicateCount, int Matched)

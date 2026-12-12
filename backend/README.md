@@ -98,7 +98,7 @@ In production, set `Auth:Authority` to the Ecosys authentication server (OpenID 
 | `finance.payables.manage` | Suppliers; prepare bills, credit notes, payments and payment runs |
 | `finance.payables.approve` | Approve and post supplier documents and payments; approve supplier bank detail changes |
 | `finance.cash.manage` | Bank accounts, transfers, cashbook entries, statement import and matching, M-Pesa review |
-| `finance.cash.reconcile` | Complete a bank reconciliation |
+| `finance.cash.reconcile` | Complete a bank reconciliation; set a bank account's opening position |
 | `finance.migration.manage` | Data migration imports |
 | `finance.postings.system` | Use the posting API (for integrations) |
 | `finance.audit.view` | Read the audit trail |
@@ -161,6 +161,7 @@ All routes are under `/api/v1`. Company routes are under `/api/v1/companies/{com
 | `…/bank-accounts`: `GET, POST`; `GET, PUT /{id}`; `GET /position` | Bank and cash accounts, cash position |
 | `…/bank-accounts/{id}/statements`, `/statement-lines`, `/auto-match`, `/{lineId}/match`, `/{lineId}/book` | Statement import (CSV or Excel) and matching |
 | `…/bank-accounts/{id}/reconciliation`; `GET, POST …/reconciliations` | Reconciliation preview and completion |
+| `GET, PUT …/bank-accounts/{id}/opening-position` | A migrated account's position at cut-over: the bank's balance and items not yet through the bank; match a statement line to an item with `openingItemId` |
 | `GET, POST …/transfers`; `POST …/transfers/{id}/void` | Transfers between bank and cash accounts |
 | `GET, POST …/cashbook-entries`; `GET …/{id}`; `POST …/{id}/void` | Bank charges, petty cash and other direct entries |
 | `…/mpesa`: `GET, POST /endpoints`; `DELETE /endpoints/{id}`; `GET /transactions`; `POST /transactions/{id}/assign` | M-Pesa Paybill and Till, review queue |

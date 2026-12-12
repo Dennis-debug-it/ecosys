@@ -22,7 +22,8 @@ public sealed record CashbookEntryRequest(Guid BankAccountId, CashDirection Dire
 
 public sealed record VoidCashRequest(string Reason, DateOnly? Date = null);
 
-public sealed record MatchRequest(Guid JournalLineId);
+/// <summary>Give the ledger line, or for a migrated bank account an item that was uncleared at cut-over.</summary>
+public sealed record MatchRequest(Guid? JournalLineId, Guid? OpeningItemId = null);
 
 /// <summary>Books an unmatched statement line (bank charges, interest) straight to an account, and matches it.</summary>
 public sealed record StatementLineEntryRequest(Guid AccountId, string? Description = null, Guid? BranchId = null);

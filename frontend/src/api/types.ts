@@ -469,6 +469,8 @@ export interface StatementLine {
   matchedJournalLineId: Guid | null;
   matchedBy: string | null;
   reconciliationId: Guid | null;
+  /** Set when the line cleared an item that was uncleared at cut-over. */
+  matchedOpeningItemId: Guid | null;
 }
 
 export interface StatementImport {
@@ -486,6 +488,8 @@ export interface ReconciliationItem {
   reference: string | null;
   description: string | null;
   amount: number;
+  /** An item uncleared at cut-over, from the bank account's opening position. */
+  isOpeningItem: boolean;
 }
 
 export interface ReconciliationPreview {

@@ -880,6 +880,110 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                     b.ToTable("bank_accounts", (string)null);
                 });
 
+            modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankOpeningItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("BankAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bank_account_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_number");
+
+                    b.Property<Guid>("PositionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("position_id");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bank_opening_items");
+
+                    b.HasIndex("PositionId")
+                        .HasDatabaseName("ix_bank_opening_items_position_id");
+
+                    b.HasIndex("TenantId", "BankAccountId")
+                        .HasDatabaseName("ix_bank_opening_items_tenant_id_bank_account_id");
+
+                    b.ToTable("bank_opening_items", (string)null);
+                });
+
+            modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankOpeningPosition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BankAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bank_account_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("CutOverDate")
+                        .HasColumnType("date")
+                        .HasColumnName("cut_over_date");
+
+                    b.Property<decimal>("StatementBalance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("statement_balance");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bank_opening_positions");
+
+                    b.HasIndex("BankAccountId")
+                        .HasDatabaseName("ix_bank_opening_positions_bank_account_id");
+
+                    b.HasIndex("TenantId", "BankAccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bank_opening_positions_tenant_id_bank_account_id");
+
+                    b.ToTable("bank_opening_positions", (string)null);
+                });
+
             modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankReconciliation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1052,6 +1156,10 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("matched_journal_line_id");
 
+                    b.Property<Guid?>("MatchedOpeningItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("matched_opening_item_id");
+
                     b.Property<Guid?>("ReconciliationId")
                         .HasColumnType("uuid")
                         .HasColumnName("reconciliation_id");
@@ -1077,6 +1185,9 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("MatchedJournalLineId")
                         .HasDatabaseName("ix_bank_statement_lines_matched_journal_line_id");
 
+                    b.HasIndex("MatchedOpeningItemId")
+                        .HasDatabaseName("ix_bank_statement_lines_matched_opening_item_id");
+
                     b.HasIndex("ReconciliationId")
                         .HasDatabaseName("ix_bank_statement_lines_reconciliation_id");
 
@@ -1085,6 +1196,11 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_bank_statement_lines_tenant_id_matched_journal_line_id")
                         .HasFilter("matched_journal_line_id IS NOT NULL");
 
+                    b.HasIndex("TenantId", "MatchedOpeningItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bank_statement_lines_tenant_id_matched_opening_item_id")
+                        .HasFilter("matched_opening_item_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "BankAccountId", "Date")
                         .HasDatabaseName("ix_bank_statement_lines_tenant_id_bank_account_id_date");
 
@@ -1092,7 +1208,10 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_bank_statement_lines_tenant_id_bank_account_id_hash");
 
-                    b.ToTable("bank_statement_lines", (string)null);
+                    b.ToTable("bank_statement_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_bank_statement_lines_one_match", "matched_journal_line_id IS NULL OR matched_opening_item_id IS NULL");
+                        });
                 });
 
             modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankTransfer", b =>
@@ -6035,6 +6154,26 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_bank_accounts_accounts_gl_account_id");
                 });
 
+            modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankOpeningItem", b =>
+                {
+                    b.HasOne("Ecosys.Finance.Domain.Banking.BankOpeningPosition", null)
+                        .WithMany("Items")
+                        .HasForeignKey("PositionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bank_opening_items_bank_opening_positions_position_id");
+                });
+
+            modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankOpeningPosition", b =>
+                {
+                    b.HasOne("Ecosys.Finance.Domain.Banking.BankAccount", null)
+                        .WithMany()
+                        .HasForeignKey("BankAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_bank_opening_positions_bank_accounts_bank_account_id");
+                });
+
             modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankReconciliation", b =>
                 {
                     b.HasOne("Ecosys.Finance.Domain.Banking.BankAccount", null)
@@ -6076,6 +6215,12 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MatchedJournalLineId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_bank_statement_lines_journal_lines_matched_journal_line_id");
+
+                    b.HasOne("Ecosys.Finance.Domain.Banking.BankOpeningItem", null)
+                        .WithMany()
+                        .HasForeignKey("MatchedOpeningItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_bank_statement_lines_bank_opening_items_matched_opening_ite");
 
                     b.HasOne("Ecosys.Finance.Domain.Banking.BankReconciliation", null)
                         .WithMany()
@@ -7182,6 +7327,11 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WithholdingTaxCodeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_trade_document_lines_tax_codes_withholding_tax_code_id");
+                });
+
+            modelBuilder.Entity("Ecosys.Finance.Domain.Banking.BankOpeningPosition", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Ecosys.Finance.Domain.Banking.CashbookEntry", b =>

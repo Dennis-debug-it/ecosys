@@ -16,7 +16,8 @@ namespace Ecosys.Finance.Api.Controllers;
 public sealed class BankAccountsController(
     BankAccountService banks,
     StatementService statements,
-    BankReconciliationService reconciliations) : ControllerBase
+    BankReconciliationService reconciliations,
+    BankOpeningService openings) : ControllerBase
 {
     public const long MaxStatementBytes = 10 * 1024 * 1024;
 
@@ -106,6 +107,17 @@ public sealed class BankAccountsController(
     [Authorize(Permissions.CashReconcile)]
     public async Task<ActionResult<BankReconciliationResponse>> Complete(Guid companyId, Guid bankAccountId, CompleteReconciliationRequest request, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, BankReconciliationResponse.From(await reconciliations.CompleteAsync(companyId, bankAccountId, request, ct)));
+
+    /// <summary>The bank reconciliation at cut-over for a bank account migrated from another system.</summary>
+    [HttpGet("{bankAccountId:guid}/opening-position")]
+    [Authorize(Permissions.LedgerView)]
+    public async Task<ActionResult<BankOpeningPositionResponse>> OpeningPosition(Guid companyId, Guid bankAccountId, CancellationToken ct) =>
+        await openings.GetAsync(companyId, bankAccountId, ct) is { } position ? BankOpeningPositionResponse.From(position) : NotFound();
+
+    [HttpPut("{bankAccountId:guid}/opening-position")]
+    [Authorize(Permissions.CashReconcile)]
+    public async Task<BankOpeningPositionResponse> SetOpeningPosition(Guid companyId, Guid bankAccountId, SetBankOpeningRequest request, CancellationToken ct) =>
+        BankOpeningPositionResponse.From(await openings.SetAsync(companyId, bankAccountId, request, ct));
 }
 
 [ApiController]

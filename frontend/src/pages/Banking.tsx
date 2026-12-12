@@ -245,7 +245,12 @@ function StatementLines({ rows, bankAccountId, candidates }: { rows: StatementLi
   const { can } = useSession();
   const [open, setOpen] = useState<string | null>(null);
   const [choice, setChoice] = useState({ journalLineId: "", accountId: "" });
-  const match = useAction((lineId: string) => api.post(path(`/bank-accounts/${bankAccountId}/statement-lines/${lineId}/match`), { journalLineId: choice.journalLineId }), () => setOpen(null));
+  const match = useAction((lineId: string) => {
+    // An item uncleared at cut-over is matched as an opening item, not a ledger line.
+    const opening = candidates.find((c) => c.id === choice.journalLineId)?.isOpeningItem;
+    return api.post(path(`/bank-accounts/${bankAccountId}/statement-lines/${lineId}/match`),
+      opening ? { openingItemId: choice.journalLineId } : { journalLineId: choice.journalLineId });
+  }, () => setOpen(null));
   const unmatch = useAction((lineId: string) => api.delete(path(`/bank-accounts/${bankAccountId}/statement-lines/${lineId}/match`)));
   const book = useAction((line: StatementLine) => api.post(path(`/bank-accounts/${bankAccountId}/statement-lines/${line.id}/book`), { accountId: choice.accountId, description: line.description }), () => setOpen(null));
   const manage = can(Permission.CashManage);
@@ -275,7 +280,7 @@ function StatementLines({ rows, bankAccountId, candidates }: { rows: StatementLi
                           .filter((c) => c.amount === l.amount)
                           .map((c) => (
                             <option key={c.id} value={c.id}>
-                              {date(c.date)} {c.number} {c.reference} {money(c.amount)}
+                              {date(c.date)} {c.isOpeningItem ? "At cut-over" : c.number} {c.reference} {money(c.amount)}
                             </option>
                           ))}
                       </Select>
@@ -300,7 +305,7 @@ function StatementLines({ rows, bankAccountId, candidates }: { rows: StatementLi
             cell: (l) =>
               l.reconciliationId ? (
                 <Badge tone="green">Reconciled</Badge>
-              ) : l.matchedJournalLineId ? (
+              ) : l.matchedJournalLineId || l.matchedOpeningItemId ? (
                 manage ? (
                   <Button variant="ghost" onClick={() => unmatch.mutate(l.id)}>
                     Unmatch
