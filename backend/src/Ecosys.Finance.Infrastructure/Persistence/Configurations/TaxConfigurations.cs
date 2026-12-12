@@ -1,4 +1,5 @@
 using Ecosys.Finance.Domain.Approvals;
+using Ecosys.Finance.Domain.Common;
 using Ecosys.Finance.Domain.Ledger;
 using Ecosys.Finance.Domain.Setup;
 using Ecosys.Finance.Domain.Tax;
@@ -88,4 +89,29 @@ internal sealed class JobTenantConfiguration : IEntityTypeConfiguration<JobTenan
         b.HasKey(x => new { x.Job, x.TenantId });
         b.Property(x => x.Job).HasMaxLength(30);
     }
+}
+
+internal sealed class VatSettlementConfiguration : IEntityTypeConfiguration<VatSettlement>
+{
+    public void Configure(EntityTypeBuilder<VatSettlement> b)
+    {
+        b.Property(x => x.OutputVat).HasPrecision(Money.StoragePrecision, Money.StorageScale);
+        b.Property(x => x.InputVat).HasPrecision(Money.StoragePrecision, Money.StorageScale);
+        b.Property(x => x.WithholdingVatCredits).HasPrecision(Money.StoragePrecision, Money.StorageScale);
+        b.Property(x => x.NetVatPayable).HasPrecision(Money.StoragePrecision, Money.StorageScale);
+        b.Property(x => x.SettledBy).HasMaxLength(100);
+        b.Property(x => x.ReversalReason).HasMaxLength(500);
+        b.Ignore(x => x.IsReversed);
+        // Backstop for the service's overlap check: one live settlement starting on a date.
+        b.HasIndex(x => new { x.TenantId, x.CompanyId, x.PeriodFrom }).IsUnique().HasFilter("reversal_journal_id IS NULL")
+            .HasDatabaseName(IndexName);
+        b.HasIndex(x => x.JournalId).IsUnique();
+        b.ToTable(t => t.HasCheckConstraint("ck_vat_settlements_period", "period_from <= period_to AND date >= period_to"));
+        b.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Account>().WithMany().HasForeignKey(x => x.PayableAccountId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Domain.Journals.JournalEntry>().WithMany().HasForeignKey(x => x.JournalId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Domain.Journals.JournalEntry>().WithMany().HasForeignKey(x => x.ReversalJournalId).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    public const string IndexName = "ux_vat_settlements_live_period";
 }

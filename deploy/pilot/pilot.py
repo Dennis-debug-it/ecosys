@@ -194,7 +194,7 @@ OPENING_TB = {
     "1130": (D("85000"), ZERO),     # M-Pesa till
     "1200": (D("1160000"), ZERO),   # receivables, equal to the open invoices
     "2100": (ZERO, D("348000")),    # payables, equal to the open bill
-    "2200": (ZERO, D("160000")),    # December VAT, due 20 January
+    "2205": (ZERO, D("160000")),    # December VAT, declared under the old system and due 20 January
     "2230": (ZERO, D("95000")),     # December PAYE
     "2250": (ZERO, D("38000")),     # December NSSF, SHIF and housing levy
     "3100": (ZERO, D("1000000")),   # share capital
@@ -227,7 +227,7 @@ VAT_IN = defaultdict(lambda: ZERO)
 VAT_OUT = defaultdict(lambda: ZERO)
 WHVAT_CREDITS = defaultdict(lambda: ZERO)
 WHT_WITHHELD = defaultdict(lambda: ZERO)
-PAID_VAT = {}  # month -> the previous month's VAT settled by journal in it
+SETTLED_VAT = {}  # month -> the VAT settlement the system posted for it
 
 
 def line(account, description, amount, tax="VAT16", wht=None):
@@ -322,7 +322,7 @@ def payroll(month):
 
 print("Trading January to March 2026")
 statutory_due = (D("95000"), D("38000"))  # December, paid by 9 January
-vat_due = {"output": D("160000"), "input": ZERO, "credits": ZERO}  # December, paid by 20 January
+vat_due = OPENING_TB["2205"][1]  # December, paid by 20 January
 wht_due = ZERO
 s100_open = OPEN_DOCS["OLD-B-0391"], D("348000")
 c100_open = OPEN_DOCS["INV-2025-118"], D("696000")
@@ -377,11 +377,8 @@ for m in (1, 2, 3):
     receipt("C100", d(m, 18), doc, amount, withholding_vat=D("12000") if m == 1 else pct(D("650000"), 2), explicit=(m == 1))
     c100_open = c100["id"], c100["total"]
 
-    # VAT for the previous month: output less input less withholding VAT certificates received.
-    net_vat = vat_due["output"] - vat_due["input"] - vat_due["credits"]
-    PAID_VAT[m] = vat_due
-    journal(d(m, 20), f"VAT for {d(m - 1 or 12, 1):%B}", f"KRA-VAT-{m:02d}",
-            [("2200", vat_due["output"], ZERO), ("1230", ZERO, vat_due["input"]), ("1210", ZERO, vat_due["credits"]), ("1110", ZERO, net_vat)],
+    # The previous month's VAT, settled onto 2205 VAT payable to KRA at that month end, is paid from there.
+    journal(d(m, 20), f"VAT for {d(m - 1 or 12, 1):%B}", f"KRA-VAT-{m:02d}", [("2205", vat_due, ZERO), ("1110", ZERO, vat_due)],
             "KRA VAT payment")
     if wht_due:
         journal(d(m, 20), f"Withholding tax for {d(m - 1, 1):%B}", f"KRA-WHT-{m:02d}", [("2220", wht_due, ZERO), ("1110", ZERO, wht_due)],
@@ -406,7 +403,11 @@ for m in (1, 2, 3):
     maker("POST", "/fixed-assets/depreciation", {"monthEnd": iso(month_end)})
     post(month_end, ("6600", D("75000"), ZERO), ("1590", ZERO, D("75000")))  # 3,600,000 over 48 months, from January
 
-    vat_due = {"output": VAT_OUT[m], "input": VAT_IN[m], "credits": WHVAT_CREDITS[m]}
+    # Settle the month's VAT: output less input less withholding VAT certificates received, onto VAT payable to KRA.
+    net_vat = VAT_OUT[m] - VAT_IN[m] - WHVAT_CREDITS[m]
+    SETTLED_VAT[m] = maker("POST", "/tax/vat-settlements", {"from": iso(d(m, 1)), "to": iso(month_end), "payableAccountId": ACCOUNTS["2205"]})
+    post(month_end, ("2200", VAT_OUT[m], ZERO), ("1230", ZERO, VAT_IN[m]), ("1210", ZERO, WHVAT_CREDITS[m]), ("2205", ZERO, net_vat))
+    vat_due = net_vat
     wht_due = WHT_WITHHELD[m]
     print(f"  {d(m, 1):%B} posted")
 
@@ -469,12 +470,11 @@ for m, as_of in MONTH_ENDS.items():
     check("VAT return", f"{as_of:%b} input VAT", VAT_IN[m], vat_return["inputVat"])
     check("VAT return", f"{as_of:%b} withholding VAT credits", WHVAT_CREDITS[m], vat_return["withholdingVatCredits"])
     check("VAT return", f"{as_of:%b} net VAT payable", VAT_OUT[m] - VAT_IN[m] - WHVAT_CREDITS[m], vat_return["netVatPayable"])
-    # The return's ledger figures are the month's net movement on the VAT accounts, so they include the journal that
-    # settled the previous month's VAT and, in January, the migrated December balance (see docs/pilot.md, findings).
-    migrated_output = OPENING_TB["2200"][1] if m == 1 else ZERO
-    check("VAT return", f"{as_of:%b} output VAT account movement", VAT_OUT[m] - PAID_VAT[m]["output"] + migrated_output,
-          vat_return["ledgerOutputVat"])
-    check("VAT return", f"{as_of:%b} input VAT account movement", VAT_IN[m] - PAID_VAT[m]["input"], vat_return["ledgerInputVat"])
+    # The return's ledger check leaves out the VAT settlements, so the VAT accounts' movement equals the return.
+    check("VAT return", f"{as_of:%b} output VAT account movement", VAT_OUT[m], vat_return["ledgerOutputVat"])
+    check("VAT return", f"{as_of:%b} input VAT account movement", VAT_IN[m], vat_return["ledgerInputVat"])
+    settled = SETTLED_VAT[m]
+    check("VAT return", f"{as_of:%b} VAT settled onto VAT payable to KRA", VAT_OUT[m] - VAT_IN[m] - WHVAT_CREDITS[m], settled["netVatPayable"])
 
     for ledger in ("receivables", "payables"):
         rec = maker("GET", f"/{ledger}/reconciliation?asOf={iso(as_of)}")

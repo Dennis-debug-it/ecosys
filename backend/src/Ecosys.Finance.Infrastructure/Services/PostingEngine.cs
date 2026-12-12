@@ -145,8 +145,10 @@ public sealed class PostingEngine(
     {
         var company = await companies.GetAsync(companyId, ct);
         var original = await journals.GetAsync(companyId, journalId, ct);
-        if (original.Type == JournalType.System && original.SourceSystem is "AR" or "AP" or "CASH")
-            throw new DomainException("subledger_journal", $"Journal {original.Number} belongs to a {original.SourceSystem} document. Reverse or void the document instead.");
+        if (original.Type == JournalType.System && original.SourceSystem is "AR" or "AP" or "CASH" or Tax.VatSettlementService.SourceSystem)
+            throw new DomainException("subledger_journal", original.SourceSystem == Tax.VatSettlementService.SourceSystem
+                ? $"Journal {original.Number} is a VAT settlement. Reverse the settlement on the VAT return instead."
+                : $"Journal {original.Number} belongs to a {original.SourceSystem} document. Reverse or void the document instead.");
         return await ReverseCoreAsync(company, original, request, ct);
     }
 

@@ -166,6 +166,16 @@ Reopening the period, for example for an audit adjustment, leaves the sub-ledger
 
 These rates are starting values that **must be confirmed by a tax adviser**. Each tax code keeps a rate history, so a legislative change is a new rate effective from a date, not an edit.
 
+### Settling VAT for a period
+
+**Implemented.** At the end of a VAT period the accountant settles it: one system journal debits each output VAT account and credits each input VAT account and the withholding VAT recoverable account by exactly what the return and the withholding register declare for the period, and puts the net on a VAT payable account (2205 VAT payable to KRA in the Kenyan template). A negative net is a credit carried forward on the same account. Paying KRA is then an ordinary payment out of 2205, and the VAT accounts carry only the open period's VAT.
+
+- One live settlement per period. A period that overlaps a settled one is refused; reversing the settlement (with a reason) frees it to be settled again, for example after a late bill.
+- The settlement journal is reversed only through the settlement, never directly on the journal.
+- The VAT return's ledger check leaves out settlements and the migrated opening balances, so it compares the period's own postings with the return. The tax account reconciliation still lists settlements among the other postings.
+- At cut-over, VAT already declared under the old system goes onto the VAT payable account, not the output VAT account.
+- The settled figures are kept on the settlement. If documents in the period change afterwards, the VAT return page shows that the return no longer matches.
+
 ### KRA eTIMS
 
 **Implemented**, except the live KRA client (Designed).

@@ -86,7 +86,7 @@ In production, set `Auth:Authority` to the Ecosys authentication server (OpenID 
 | `finance.ledger.view` | Read companies, accounts, journals, documents, banking and reports |
 | `finance.setup.manage` | Companies, branches, exchange rates, fiscal years, approval limits, M-Pesa endpoints |
 | `finance.accounts.manage` | Chart of accounts |
-| `finance.tax.manage` | Tax codes and rates, eTIMS settings and retries |
+| `finance.tax.manage` | Tax codes and rates, eTIMS settings and retries, VAT settlements |
 | `finance.journals.create` | Create, edit, submit and delete draft journals |
 | `finance.journals.approve` | Post or return submitted journals |
 | `finance.journals.reverse` | Reverse posted journals |
@@ -173,6 +173,7 @@ All routes are under `/api/v1`. Company routes are under `/api/v1/companies/{com
 | `…/recurring-journals`: `GET, POST`; `GET, PUT, DELETE /{id}`; `GET /{id}/journals`; `POST /{id}/approve`, `/pause`, `/resume`, `/end`; `POST /run-due` | Recurring journals; manual journals also take `autoReverseOn` for accruals |
 | `…/revaluations`: `GET`; `GET /preview?asOf=`; `POST /{asOf}` | Unrealised exchange revaluation, reversed the next day |
 | `…/tax`: `GET /vat-return?from=&to=`; `GET /vat-return/{ledger}?format=csv`; `GET /withholdings`; `PUT /withholdings/{id}/certificate` | VAT return, iTax VAT3 schedules, withholding certificate register |
+| `…/tax/vat-settlements`: `GET ?from=&to=`; `GET /{id}`; `POST`; `POST /{id}/reverse` | Settle a VAT period onto the VAT payable account, and reverse it to settle again |
 | `…/recurring-invoices`: `GET, POST`; `GET, PUT, DELETE /{id}`; `GET /{id}/invoices`; `POST /{id}/pause`, `/resume`, `/end` | Recurring invoices, optionally emailed |
 | `GET, PUT …/reminders/settings`; `GET …/reminders` | Payment reminder stages and the reminder log |
 | `POST …/sales-invoices/{id}/send`, `…/sales-credit-notes/{id}/send`, `…/customers/{id}/send-statement` | Email a document or statement (PDF attached) |

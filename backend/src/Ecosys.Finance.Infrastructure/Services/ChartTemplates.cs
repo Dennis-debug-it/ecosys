@@ -39,6 +39,7 @@ public static class ChartTemplates
         new("2100", "Trade payables", AccountCategory.Payables, "2000", Control: true),
         new("2110", "Goods received not invoiced", AccountCategory.OtherCurrentLiability, "2000"),
         new("2200", "Output VAT", AccountCategory.TaxLiability, "2000"),
+        new("2205", "VAT payable to KRA", AccountCategory.TaxLiability, "2000"),
         new("2210", "Withholding VAT payable", AccountCategory.TaxLiability, "2000"),
         new("2220", "Withholding income tax payable", AccountCategory.TaxLiability, "2000"),
         new("2230", "PAYE payable", AccountCategory.TaxLiability, "2000"),

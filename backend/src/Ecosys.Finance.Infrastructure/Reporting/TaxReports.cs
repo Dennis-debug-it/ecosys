@@ -1,8 +1,10 @@
 using Ecosys.Finance.Domain.Common;
+using Ecosys.Finance.Domain.Journals;
 using Ecosys.Finance.Domain.Tax;
 using Ecosys.Finance.Domain.Trade;
 using Ecosys.Finance.Infrastructure.Persistence;
 using Ecosys.Finance.Infrastructure.Services;
+using Ecosys.Finance.Infrastructure.Services.Migration;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecosys.Finance.Infrastructure.Reporting;
@@ -13,7 +15,8 @@ public sealed record VatReturnLine(Guid TaxCodeId, string Code, string Name, Vat
 /// <summary>
 /// The VAT return for a period (KRA VAT3), from posted documents dated in it. Documents voided after the period stay in it;
 /// a document voided in the period that was dated earlier comes off as an adjustment. Migrated opening items are excluded,
-/// as they were declared under the old system. The general ledger movement on the VAT accounts is shown as a check.
+/// as they were declared under the old system. The general ledger movement on the VAT accounts is shown as a check; it leaves
+/// out VAT settlements, which clear the accounts, and the migrated opening balances.
 /// </summary>
 public sealed record VatReturn(
     Guid CompanyId,
@@ -72,7 +75,7 @@ public sealed record WithholdingRegister(
     decimal DeductedByCustomers,
     int MissingCertificates);
 
-public sealed class TaxReports(FinanceDbContext db, CompanyContext companies, FinancialStatements statements)
+public sealed class TaxReports(FinanceDbContext db, CompanyContext companies)
 {
     public async Task<VatReturn> VatReturnAsync(Guid companyId, DateOnly from, DateOnly to, CancellationToken ct)
     {
@@ -99,9 +102,31 @@ public sealed class TaxReports(FinanceDbContext db, CompanyContext companies, Fi
 
         var outputAccounts = taxes.Values.Select(t => t.SalesAccountId).OfType<Guid>().Distinct().ToList();
         var inputAccounts = taxes.Values.Select(t => t.PurchaseAccountId).OfType<Guid>().Distinct().ToList();
-        var balances = await statements.BalancesAsync(companyId, from, to, excludeClosing: true, ct);
+        var balances = await LedgerMovementAsync(companyId, from, to, outputAccounts.Concat(inputAccounts).Distinct().ToList(), ct);
         return new VatReturn(companyId, company.BaseCurrency, from, to, sales, purchases, output, input, credits, output - input - credits,
             -outputAccounts.Sum(a => balances.GetValueOrDefault(a)), inputAccounts.Sum(a => balances.GetValueOrDefault(a)));
+    }
+
+    /// <summary>
+    /// Net debit movement on the VAT accounts in the period, leaving out what is not the period's own VAT: VAT settlements
+    /// (and their reversals), which clear the accounts, the migration's opening balances, and year-end closing.
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>> LedgerMovementAsync(Guid companyId, DateOnly start, DateOnly end, List<Guid> accounts, CancellationToken ct)
+    {
+        var openingKey = ImportService.OpeningBalancesKey(companyId);
+        var settlementJournals = db.VatSettlements.Where(s => s.CompanyId == companyId && s.JournalId != null).Select(s => s.JournalId!.Value)
+            .Concat(db.VatSettlements.Where(s => s.CompanyId == companyId && s.ReversalJournalId != null).Select(s => s.ReversalJournalId!.Value));
+        return await (
+                from line in db.JournalLines.AsNoTracking()
+                join journal in db.JournalEntries on line.JournalEntryId equals journal.Id
+                where line.CompanyId == companyId && journal.CompanyId == companyId && line.IsPosted
+                      && line.EntryDate >= start && line.EntryDate <= end && accounts.Contains(line.AccountId)
+                      && journal.Type != JournalType.Closing
+                      && (journal.IdempotencyKey == null || journal.IdempotencyKey != openingKey)
+                      && !settlementJournals.Contains(journal.Id)
+                group line by line.AccountId into g
+                select new { AccountId = g.Key, Movement = g.Sum(l => l.BaseDebit - l.BaseCredit) })
+            .ToDictionaryAsync(x => x.AccountId, x => x.Movement, ct);
     }
 
     /// <summary>The sales or purchases schedule for iTax, one row per document and VAT code.</summary>

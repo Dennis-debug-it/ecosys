@@ -4740,6 +4740,106 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                     b.ToTable("tax_rates", (string)null);
                 });
 
+            modelBuilder.Entity("Ecosys.Finance.Domain.Tax.VatSettlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<decimal>("InputVat")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("input_vat");
+
+                    b.Property<Guid?>("JournalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("journal_id");
+
+                    b.Property<decimal>("NetVatPayable")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("net_vat_payable");
+
+                    b.Property<decimal>("OutputVat")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("output_vat");
+
+                    b.Property<Guid>("PayableAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payable_account_id");
+
+                    b.Property<DateOnly>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<DateOnly>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
+                    b.Property<Guid?>("ReversalJournalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversal_journal_id");
+
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reversal_reason");
+
+                    b.Property<DateTimeOffset>("SettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at");
+
+                    b.Property<string>("SettledBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("settled_by");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("WithholdingVatCredits")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("withholding_vat_credits");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vat_settlements");
+
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("ix_vat_settlements_company_id");
+
+                    b.HasIndex("JournalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_vat_settlements_journal_id");
+
+                    b.HasIndex("PayableAccountId")
+                        .HasDatabaseName("ix_vat_settlements_payable_account_id");
+
+                    b.HasIndex("ReversalJournalId")
+                        .HasDatabaseName("ix_vat_settlements_reversal_journal_id");
+
+                    b.HasIndex("TenantId", "CompanyId", "PeriodFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ux_vat_settlements_live_period")
+                        .HasFilter("reversal_journal_id IS NULL");
+
+                    b.ToTable("vat_settlements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_vat_settlements_period", "period_from <= period_to AND date >= period_to");
+                        });
+                });
+
             modelBuilder.Entity("Ecosys.Finance.Domain.Trade.Allocation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7012,6 +7112,35 @@ namespace Ecosys.Finance.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_tax_rates_tax_codes_tax_code_id");
+                });
+
+            modelBuilder.Entity("Ecosys.Finance.Domain.Tax.VatSettlement", b =>
+                {
+                    b.HasOne("Ecosys.Finance.Domain.Setup.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_vat_settlements_companies_company_id");
+
+                    b.HasOne("Ecosys.Finance.Domain.Journals.JournalEntry", null)
+                        .WithMany()
+                        .HasForeignKey("JournalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_vat_settlements_journal_entries_journal_id");
+
+                    b.HasOne("Ecosys.Finance.Domain.Ledger.Account", null)
+                        .WithMany()
+                        .HasForeignKey("PayableAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_vat_settlements_accounts_payable_account_id");
+
+                    b.HasOne("Ecosys.Finance.Domain.Journals.JournalEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversalJournalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_vat_settlements_journal_entries_reversal_journal_id");
                 });
 
             modelBuilder.Entity("Ecosys.Finance.Domain.Trade.Allocation", b =>

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, download } from "../api/client";
-import { useAction, useCompanyId, useCompanyPath, useCompanyQuery } from "../api/hooks";
+import { useAccounts, useAction, useCompanyId, useCompanyPath, useCompanyQuery } from "../api/hooks";
 import type { IsoDate, TradeLedger } from "../api/types";
 import { Permission, useSession } from "../auth/session";
 import { ExportButtons } from "../components/Exports";
+import { AccountSelect } from "../components/pickers";
 import { Table } from "../components/Table";
 import { Badge, Button, Card, ErrorMessage, Field, Input, PageHeader, QueryState } from "../components/ui";
 import { date, humanize, money, today } from "../lib/format";
@@ -49,6 +50,86 @@ interface VatReturn {
   netVatPayable: number;
   ledgerOutputVat: number;
   ledgerInputVat: number;
+}
+
+export interface VatSettlement {
+  id: string;
+  from: IsoDate;
+  to: IsoDate;
+  date: IsoDate;
+  outputVat: number;
+  inputVat: number;
+  withholdingVatCredits: number;
+  netVatPayable: number;
+  payableAccountId: string;
+  journalId: string | null;
+  reversalJournalId: string | null;
+  reversalReason: string | null;
+  isReversed: boolean;
+  settledBy: string;
+  settledAt: string;
+}
+
+/**
+ * Settling clears the period's VAT accounts, as the return declares them, onto the VAT payable account; paying KRA is then
+ * a payment from that account. Shows the live settlement for the range, or the button to settle it.
+ */
+function VatSettlementPanel({ range, v }: { range: { from: IsoDate; to: IsoDate }; v: VatReturn }) {
+  const path = useCompanyPath();
+  const { can } = useSession();
+  const accounts = useAccounts();
+  const settlements = useCompanyQuery<VatSettlement[]>("vat-settlements", "/tax/vat-settlements", range);
+  const suggested = accounts.data?.find((a) => a.code === "2205")?.id ?? "";
+  const [account, setAccount] = useState("");
+  const [reason, setReason] = useState("");
+  const settle = useAction(() => api.post(path("/tax/vat-settlements"), { ...range, payableAccountId: account || suggested }));
+  const reverse = useAction((id: string) => api.post(path(`/tax/vat-settlements/${id}/reverse`), { reason }));
+  const live = settlements.data?.find((s) => !s.isReversed);
+  const manage = can(Permission.TaxManage);
+
+  if (live) {
+    const exact = live.from === range.from && live.to === range.to;
+    const changed = exact && live.netVatPayable !== v.netVatPayable;
+    return (
+      <Card title="Settlement">
+        <p className="text-sm text-slate-700">
+          {exact ? "This period" : `${date(live.from)} to ${date(live.to)}`} was settled on {date(live.date)}:{" "}
+          {live.netVatPayable >= 0 ? `${money(live.netVatPayable)} moved to VAT payable` : `a credit of ${money(-live.netVatPayable)} carried forward`}.
+        </p>
+        {changed && (
+          <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+            The return now shows {money(v.netVatPayable)}, so documents in the period changed after it was settled. Reverse the settlement and settle again.
+          </p>
+        )}
+        {manage && (
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <Field label="Reason for reversing">{(id) => <Input id={id} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
+            <Button variant="secondary" disabled={!reason.trim() || reverse.isPending} onClick={() => reverse.mutate(live.id)}>
+              Reverse settlement
+            </Button>
+          </div>
+        )}
+        <ErrorMessage error={reverse.error} />
+      </Card>
+    );
+  }
+  if (!manage) return null;
+  return (
+    <Card title="Settle VAT for this period">
+      <p className="text-sm text-slate-600">
+        Clears output VAT, input VAT and withholding VAT credits for the period onto the VAT payable account. Pay KRA from that account afterwards.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <Field label="VAT payable account">
+          {(id) => <AccountSelect id={id} value={account || suggested} onChange={setAccount} filter={(a) => a.type === "Liability"} />}
+        </Field>
+        <Button disabled={!(account || suggested) || settle.isPending} onClick={() => settle.mutate()}>
+          Settle {v.currency} {money(Math.abs(v.netVatPayable))}
+        </Button>
+      </div>
+      <ErrorMessage error={settle.error} />
+    </Card>
+  );
 }
 
 interface VatScheduleRow {
@@ -121,6 +202,7 @@ export function VatReturnPage() {
                 The ledger shows output VAT of {money(v.ledgerOutputVat)} and input VAT of {money(v.ledgerInputVat)} for the period. Differences usually come from manual journals to the VAT accounts.
               </p>
             )}
+            <VatSettlementPanel range={range} v={v} />
             <div className="grid gap-4 lg:grid-cols-2">
               <VatLines title="Sales" lines={v.sales} total={v.outputVat} />
               <VatLines title="Purchases" lines={v.purchases} total={v.inputVat} />
